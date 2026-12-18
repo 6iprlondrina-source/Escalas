@@ -1,0 +1,741 @@
+{
+// ---------- constantes ----------
+const CH={DR:'Del Rey',GP:'Guilherme Pires'};
+const BASE_ROLES=[
+ {k:'pregador',l:'Pregador',hi:1,d:'Liderança'},{k:'ceia',l:'Ceia',hi:1,d:'Liderança'},{k:'professor',l:'Professor',hi:1,d:'Liderança'},{k:'direcao',l:'Direção',hi:1,d:'Liderança'},{k:'abertura',l:'Abertura',d:'Liderança'},
+ {k:'ministro',l:'Ministro de louvor',d:'Louvor'},{k:'backs',l:'Backs (vocais)',x:'Vocais',max:3,f:1,n:3,d:'Louvor'},
+ {k:'violao',l:'Violão',d:'Louvor',inst:1},{k:'baixo',l:'Baixo',d:'Louvor',inst:1},{k:'teclado',l:'Teclado',d:'Louvor',inst:1},{k:'bateria',l:'Bateria',d:'Louvor',inst:1},{k:'guitarra',l:'Guitarra',d:'Louvor',inst:1},
+ {k:'musicos',l:'Bateria e músicos',x:'Instrumental',max:8,n:0,d:'Louvor',inst:1},
+ {k:'multimidia',l:'Multimídia',max:3,d:'Mídia'},
+ {k:'diaconia',l:'Diaconia',d:'Recepção'},{k:'colaborador',l:'Colaborador(a)',d:'Recepção'},{k:'mesa',l:'Mesa',d:'Recepção'},
+ {k:'kids',l:'Kids',d:'Infantil'},{k:'infanto',l:'Juniores',d:'Infantil'},{k:'cafe',l:'Café',max:3,n:2,d:'Cozinha'}];
+const DEPS=['Liderança','Louvor','Mídia','Recepção','Infantil','Cozinha'];
+let ROLES=BASE_ROLES,R=Object.fromEntries(BASE_ROLES.map(r=>[r.k,r]));
+function buildRoles(){const ex=(S.cfg&&S.cfg.extraRoles)||[];ROLES=[...BASE_ROLES,...ex.filter(r=>r&&r.k&&!BASE_ROLES.some(b=>b.k===r.k))];R=Object.fromEntries(ROLES.map(r=>[r.k,r]))}
+const isMusic=k=>R[k]?.d==='Louvor';
+const deps=()=>[...DEPS,...new Set(ROLES.map(r=>r.d).filter(d=>d&&!DEPS.includes(d)))];
+const backsF=ch=>{const v=cfg().backsF;return v&&ch in v?!!v[ch]:ch==='DR'};
+const TYPES={
+ culto:{l:'Culto',roles:['pregador','abertura','ministro','backs','violao','baixo','teclado','bateria','guitarra','multimidia','diaconia','colaborador','kids','cafe']},
+ estudo:{l:'Estudo bíblico',roles:['professor','diaconia','colaborador','kids','mesa']},
+ oracao:{l:'Reunião de oração',roles:['direcao','colaborador','mesa']},
+ mulheres:{l:'Culto de mulheres',roles:['pregador','colaborador','diaconia','mesa','kids'],lab:{pregador:'Pregadora'}},
+ jovens:{l:'Oficina de jovens',roles:['direcao','colaborador','multimidia','mesa']},
+ ensaio:{l:'Ensaio',roles:['ministro','backs','violao','baixo','teclado','bateria','guitarra']},
+ outro:{l:'Outro evento',roles:['direcao','colaborador']}};
+const WD=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const MO=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const DEF_CFG={reminders:{DR:['Cada integrante é totalmente responsável pelo dia em que está escalado.','Colaborador(a): chegar com 30 minutos de antecedência.','Louvor: chegar 15 minutos antes do início do ensaio (8h).','Trocas: faça com a máxima antecedência e avise o líder do ministério.','Particularidades de cada ministério: repassar ao Victor até o dia 20.'],GP:['Cada integrante é totalmente responsável pelo dia em que está escalado.','Colaborador(a): chegar com 30 minutos de antecedência.','Trocas: faça com a máxima antecedência e avise o líder do ministério.']},
+ culto:{DR:'Manhã',GP:'Noite'},estudoDia:{DR:4,GP:3},estudoHora:{DR:'20h',GP:'20h'},limite:4};
+
+// ---------- utilitários ----------
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const fd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const dd=s=>s.slice(8,10), mm=s=>s.slice(5,7);
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const today=new Date();
+const offE=(P,d,ch)=>(P.off||[]).map(x=>{const[dt,sc,c]=x.split('|');return{dt,sc:sc||'all',ch:c||''}}).filter(o=>o.dt===d&&(!o.ch||!ch||o.ch===ch));
+const isOff=(P,d,k,ch)=>offE(P,d,ch).some(o=>o.sc==='all'||(o.sc==='louvor'&&isMusic(k)));
+const offScope=(P,d,ch)=>{const o=offE(P,d,ch);return o.some(x=>x.sc==='all')?'all':o.length?'louvor':null};
+
+// ---------- estado ----------
+let S={people:{},events:{},teams:{},songs:{},contacts:{},cfg:null};
+let mode='loading', db=null, readOnly=false;
+let saved={};try{saved=JSON.parse(localStorage.getItem('esc-ui')||'{}')}catch(e){}
+const hot=window.claude?.hot;
+const ui=Object.assign({tab:'escala',church:'DR',ym:'2027-01',q:'',roleF:''},saved,hot?.data?.ui||{});
+hot?.snapshot?.(()=>({ui}));
+const keepUI=()=>{try{localStorage.setItem('esc-ui',JSON.stringify(ui))}catch(e){}};
+const cfg=()=>Object.assign({},DEF_CFG,S.cfg||{});
+
+// ---------- persistência ----------
+const queues={};
+function write(kind,id,obj){
+  if(obj)S[kind][id]=obj;else delete S[kind][id];
+  if(mode==='local'){try{localStorage.setItem('esc-data',JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,cfg:S.cfg}))}catch(e){}return}
+  if(!db)return;
+  const path=kind+'/'+id;
+  queues[path]=(queues[path]||Promise.resolve()).then(()=>obj?db.doc(path).set(obj):db.doc(path).delete()).catch(e=>{
+    if(e?.code==='permission-denied'){readOnly=true;toast('Você só tem permissão de leitura nesta escala.')}
+    else if(e?.code==='resource-exhausted')toast('O banco de dados está cheio. Apague eventos antigos.');
+    else toast('Não consegui salvar agora. Tente de novo.');});
+}
+const saveP=(id,o)=>write('people',id,o), saveE=(id,o)=>write('events',id,o);
+function saveCfg(c){S.cfg=c;if(mode==='local')return write('people','__',null);if(db)db.doc('config/main').set(c).catch(()=>toast('Não consegui salvar os ajustes.'));}
+let undo=null;
+function snapEvents(ids){return ids.map(id=>[id,S.events[id]?JSON.parse(JSON.stringify(S.events[id])):null])}
+function setUndo(list,msg){undo=list;toast(msg,true)}
+function doUndo(){if(!undo)return;for(const[id,o]of undo)saveE(id,o);undo=null;toast('Desfeito.');render()}
+
+function startLocal(){
+  mode='local';
+  try{const d=JSON.parse(localStorage.getItem('esc-data')||'{}');S.people=d.people||{};S.events=d.events||{};S.teams=d.teams||{};S.songs=d.songs||{};S.contacts=d.contacts||{};S.cfg=d.cfg||null}catch(e){}
+  $('banner').innerHTML='<div class="banner">Modo offline: as alterações ficam salvas só neste aparelho.</div>';
+  render();
+}
+let loaded={people:0,events:0,cfg:0};
+
+
+// ---------- consultas ----------
+const people=()=>Object.entries(S.people).map(([id,p])=>({id,...p})).sort((a,b)=>norm(a.name).localeCompare(norm(b.name)));
+const pname=(id,k)=>{const p=S.people[id];if(!p)return '?';return (p.title&&k&&R[k]?.d==='Liderança'?p.title+' ':'')+p.name};
+const monthEvents=(ym,church)=>Object.entries(S.events).map(([id,e])=>({id,...e})).filter(e=>e.date?.startsWith(ym)&&(church==='ALL'||!church||e.church===church))
+  .sort((a,b)=>a.date.localeCompare(b.date)||(a.church==='DR'?-1:1)-(b.church==='DR'?-1:1)||Object.keys(TYPES).indexOf(a.type)-Object.keys(TYPES).indexOf(b.type));
+const roleLabel=(e,k)=>TYPES[e.type]?.lab?.[k]||R[k]?.l||k;
+const evRoles=e=>e.roles||TYPES[e.type]?.roles||[];
+function evTitle(e){
+  const d=pd(e.date);
+  if(e.title)return e.title;
+  if(e.type==='culto'&&d.getDay()===0)return Math.ceil(d.getDate()/7)+'º Domingo';
+  return TYPES[e.type]?.l||'Evento';
+}
+function evSub(e){
+  const d=pd(e.date);
+  if(e.type==='culto'&&!e.title&&d.getDay()===0)return 'Culto · '+(e.time||'');
+  return WD[d.getDay()]+(e.time?' · '+e.time:'');
+}
+function countMonth(ym){const c={};for(const e of monthEvents(ym,'ALL')){const seen=new Set();for(const k of evRoles(e))for(const p of e.a?.[k]||[]){seen.add(p);c[p+'|'+k]=(c[p+'|'+k]||0)+1}for(const p of seen)c[p]=(c[p]||0)+1}return c}
+
+// ---------- conflitos ----------
+function issues(ym,church){
+  const all=monthEvents(ym,'ALL'), out=[], byDate={};
+  for(const e of all){byDate[e.date]=byDate[e.date]||[];byDate[e.date].push(e)}
+  for(const e of all){
+    if(church!=='ALL'&&e.church!==church)continue;
+    const per={};
+    for(const k of evRoles(e))for(const p of e.a?.[k]||[]){(per[p]=per[p]||[]).push(k)}
+    for(const[p,ks]of Object.entries(per)){
+      const P=S.people[p];if(!P)continue;
+      {const fk=ks.find(k=>isOff(P,e.date,k,e.church));if(fk)out.push({e,p,k:fk,lv:3,c:'folga',t:offScope(P,e.date,e.church)==='louvor'?'está de folga do louvor neste dia':'está de folga neste dia'})}
+      if(ks.includes('backs')&&P.sex==='M'&&backsF(e.church))out.push({e,p,k:'backs',lv:3,c:'backs',t:'backs são só mulheres'});
+      const other=ks.some(k=>!['pregador','ceia'].includes(k))?byDate[e.date].filter(x=>x.church!==e.church&&Object.entries(x.a||{}).some(([r,v])=>!['pregador','ceia'].includes(r)&&v.includes(p))):[];
+      if(other.length){const same=other.some(x=>(x.time||'')===(e.time||''));out.push({e,p,k:ks[0],lv:same?2:1,c:'2ig',t:same?'escalado(a) no '+other[0].church+' no mesmo horário':'também serve no '+other[0].church+' no mesmo dia'+(other[0].time?' ('+other[0].time+')':'')})}
+      const nonMusic=ks.filter(k=>!isMusic(k));
+      if(ks.length>1&&(nonMusic.length>1||(nonMusic.length&&ks.some(k=>isMusic(k)))||ks.includes('kids')))
+        out.push({e,p,k:ks[0],lv:1,c:'acum',t:'acumula '+ks.map(k=>roleLabel(e,k)).join(' + ')});
+    }
+  }
+  const c=countMonth(ym),lim=cfg().limite||4;
+  for(const P of people())if((c[P.id]||0)>lim&&(church==='ALL'||(P.churches||[]).includes(church)))out.push({e:null,p:P.id,lv:1,t:'escalado(a) '+c[P.id]+' vezes no mês (limite '+lim+')'});
+  for(const x of out)x.ok=!!(x.e&&(x.e.ok||[]).includes(x.p+'|'+x.c));
+  return out.sort((a,b)=>b.lv-a.lv);
+}
+function issueMap(list){const m={};for(const x of list)if(x.e&&!x.ok){const key=x.e.id+'|'+x.p;m[key]=Math.max(m[key]||0,x.lv)}return m}
+
+// ---------- render ----------
+function render(force){
+  buildRoles();
+  for(const c of['DR','GP','ALL'])$('c-'+c).setAttribute('aria-pressed',ui.church===c);
+  const[y,m]=ui.ym.split('-').map(Number);$('mlabel').textContent=MO[m-1]+' '+y;
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.dataset.t===ui.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  const iss=issues(ui.ym,ui.church),bad=iss.filter(x=>x.lv>=2&&!x.ok).length;
+  $('nbad').hidden=!bad;$('nbad').textContent=bad;
+  keepUI();
+  if(mode==='login')return;
+  if(mode==='loading'&&!Object.keys(S.events).length&&!Object.keys(S.people).length)return;
+  if(ui.tab==='alertas')ui.tab='painel';
+  const v={escala:vEscala,pessoas:vPessoas,culto:vCulto,painel:vPainel,ajustes:vAjustes}[ui.tab]||vEscala;
+  const focused=document.activeElement?.closest?.('#main');
+  if(!force&&focused&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&ui.tab!=='escala')return;
+  $('main').innerHTML=v(iss);
+  if(openSheet&&!document.activeElement?.closest?.('#sheet input,#sheet textarea'))openSheet();
+}
+function evCard(e,im){
+  const roles=evRoles(e);
+  const rows=roles.map(k=>{
+    const ps=e.a?.[k]||[];
+    const val=ps.length?ps.map(p=>'<span class="nm w'+(im[e.id+'|'+p]||0)+'">'+esc(pname(p,k))+respMark(p,e.id)+'</span>').join(' · '):'<span class="emp">definir</span>';
+    return '<button class="rw" data-ev="'+e.id+'" data-role="'+k+'"><span class="lb">'+esc(roleLabel(e,k))+'</span><span class="vl'+(R[k]?.hi?' hi':'')+'">'+val+'</span></button>'}).join('');
+  return '<article class="ev"><button class="eh '+e.type+'" data-edit="'+e.id+'"><span class="dt">'+dd(e.date)+'<small>/'+mm(e.date)+'</small></span><span class="et"><b>'+esc(evTitle(e))+'</b><span>'+esc(evSub(e))+'</span></span>'+(ui.church==='ALL'?'<span class="ch">'+e.church+'</span>':'')+(e.tag?'<span class="tag">'+esc(e.tag)+'</span>':'')+'</button>'+(e.obs?'<div class="obs">'+esc(e.obs)+'</div>':'')+rows+'</article>';
+}
+function vEscala(iss){
+  const evs=monthEvents(ui.ym,ui.church),im=issueMap(iss);
+  const act='<div class="actions"><button class="btn pri" id="a-add">+ Evento</button><button class="btn" id="a-gen">Gerar mês</button><button class="btn" id="a-sug">Sugerir nomes</button><button class="btn" id="a-img">Imagem p/ WhatsApp</button><button class="btn" id="a-txt">Copiar texto</button></div>';
+  if(!evs.length)return act+'<div class="empty"><b>Nenhum evento neste mês</b>Toque em <b style="display:inline">Gerar mês</b> para criar os cultos de domingo e os estudos da semana de '+(ui.church==='ALL'?'cada igreja':CH[ui.church])+', ou adicione um evento.</div>';
+  const sun=evs.filter(e=>e.type==='culto'),oth=evs.filter(e=>e.type!=='culto');
+  return act+'<div class="legend"><span class="nm w3">folga ou regra</span><span class="nm w2">duas igrejas no mesmo horário</span><span class="nm w1">acumula funções</span></div>'+
+   (sun.length?'<h3 class="sec">Cultos</h3><div class="grid">'+sun.map(e=>evCard(e,im)).join('')+'</div>':'')+
+   (oth.length?'<h3 class="sec">Estudos e reuniões</h3><div class="grid">'+oth.map(e=>evCard(e,im)).join('')+'</div>':'');
+}
+function vPessoas(){
+  const c=countMonth(ui.ym),q=norm(ui.q);
+  const list=people().filter(p=>(!q||norm(p.name).includes(q))&&(!ui.roleF||(p.roles||[]).includes(ui.roleF))&&(ui.church==='ALL'||!(p.churches||[]).length||(p.churches||[]).includes(ui.church)));
+  return '<div class="actions"><button class="btn pri" id="p-add">+ Pessoa</button></div><input class="i" id="pq" placeholder="Buscar pessoa" value="'+esc(ui.q)+'"><div class="chips hs" style="margin:10px 0 14px"><button class="chip" data-rf="" aria-pressed="'+!ui.roleF+'">Todas</button>'+ROLES.map(r=>'<button class="chip" data-rf="'+r.k+'" aria-pressed="'+(ui.roleF===r.k)+'">'+esc(r.l)+'</button>').join('')+'</div>'+
+   (list.length?list.map(p=>'<button class="prow" data-person="'+p.id+'"><span class="pn">'+esc(p.name)+'<small>'+esc((p.roles||[]).map(k=>R[k]?.l||k).join(', ')||'Sem funções')+((p.off||[]).some(d=>d.startsWith(ui.ym))?' · folga no mês':'')+(lastOf(p.id)?' · última escala '+lastOf(p.id):'')+'</small></span><span class="cnt">'+(c[p.id]||0)+'<small>no mês</small></span></button>'+(c[p.id]&&waNum(phoneOf(p.id))?'<a class="wq" target="_blank" rel="noopener" href="'+esc(waLink(p.id,phoneOf(p.id)))+'">Enviar escala no WhatsApp</a>':'')).join(''):'<div class="empty"><b>Ninguém aqui</b>Cadastre as pessoas e marque as funções que cada uma faz.</div>');
+}
+function vAlertas(all){
+  const iss=all.filter(x=>!x.ok),acc=all.filter(x=>x.ok);
+  const card=(x,j)=>'<div class="al '+(x.lv==3?'r':x.lv==2?'o':'')+'"><button class="alb" '+(x.e?'data-ev="'+x.e.id+'" data-role="'+x.k+'"':'data-person="'+x.p+'"')+'><b>'+esc(pname(x.p))+' '+esc(x.t)+'</b><span>'+(x.e?dd(x.e.date)+'/'+mm(x.e.date)+' · '+x.e.church+' · '+esc(evTitle(x.e)):'Mês inteiro')+'</span></button>'+(x.e?'<button class="btn sm" data-okev="'+x.e.id+'" data-okk="'+esc(x.p+'|'+x.c)+'">'+(x.ok?'Voltar a alertar':'Permitir')+'</button>':'')+'</div>';
+  return (iss.length?'<p class="note">Toque num alerta para trocar a pessoa, ou em Permitir se for de propósito.</p>'+iss.map(card).join(''):'<div class="empty"><b>Tudo certo em '+MO[+ui.ym.slice(5)-1]+'</b>Nenhum conflito de folga, igreja ou função.</div>')+
+   (acc.length?'<h3 class="sec">Exceções permitidas</h3>'+acc.map(card).join(''):'');
+}
+function vAjustes(){
+  const c=cfg();
+  return '<h3 class="sec">Lembretes da imagem</h3>'+['DR','GP'].map(k=>'<label class="f" for="rem-'+k+'">'+CH[k]+' (um por linha)</label><textarea class="i" id="rem-'+k+'">'+esc((c.reminders?.[k]||[]).join('\n'))+'</textarea>').join('')+
+  '<h3 class="sec">Horários padrão</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">'+
+  ['DR','GP'].map(k=>'<div><label class="f" for="ct-'+k+'">Culto '+k+'</label><input class="i" id="ct-'+k+'" value="'+esc(c.culto?.[k]||'')+'"></div><div><label class="f" for="ed-'+k+'">Estudo '+k+'</label><select class="i" id="ed-'+k+'">'+WD.map((w,i)=>'<option value="'+i+'"'+(+c.estudoDia?.[k]===i?' selected':'')+'>'+w+'</option>').join('')+'</select></div><div><label class="f" for="eh-'+k+'">Hora estudo '+k+'</label><input class="i" id="eh-'+k+'" value="'+esc(c.estudoHora?.[k]||'')+'"></div>').join('')+
+  '<div><label class="f" for="lim">Limite de escalas por pessoa no mês</label><input class="i" id="lim" type="number" min="1" max="31" value="'+(c.limite||4)+'"></div></div>'+
+  '<h3 class="sec">Regras por igreja</h3>'+['DR','GP'].map(k=>'<label class="ckl"><input type="checkbox" id="bf-'+k+'"'+(backsF(k)?' checked':'')+'> '+CH[k]+': backs só mulheres</label><label class="ckl"><input type="checkbox" id="ji-'+k+'"'+(joinInst(k)?' checked':'')+'> '+CH[k]+': juntar instrumentos numa linha na imagem</label>').join('')+
+  '<div class="foot"><button class="btn pri" id="cfg-save">Salvar ajustes</button></div>'+
+  vFuncoes()+vTimes()+
+  '<h3 class="sec">Backup</h3><p class="note">Copie todos os dados (pessoas, eventos, times, músicas, telefones e ajustes) para guardar uma cópia, ou importe um backup.</p><div class="foot"><button class="btn" id="bk-copy">Copiar backup</button><button class="btn" id="bk-imp">Importar backup</button></div>'+
+  '<h3 class="sec">Conta</h3><p class="note">Conectado como '+esc(fbUser?.email||'')+'. Os dados ficam salvos na nuvem (Firebase) e aparecem em qualquer aparelho em que você entrar com esta conta.</p><div class="foot"><button class="btn" id="g-out2">Sair</button></div>';
+}
+
+// ---------- folhas (sheets) ----------
+let openSheet=null;
+function sheet(fn){openSheet=fn;fn()}
+function closeSheet(){openSheet=null;$('sheet').innerHTML=''}
+function shell(title,sub,body){
+  $('sheet').innerHTML='<div class="sheetbg" id="sbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="shd"><div><h2>'+esc(title)+'</h2><div class="sub">'+sub+'</div></div><button class="x" id="sx" aria-label="Fechar">×</button></div>'+body+'</div></div>';
+}
+
+// escolher pessoas para uma função
+function pickRole(evId,k){
+  let q='';
+  const draw=()=>{
+    const e=S.events[evId];if(!e){closeSheet();return}
+    const E={id:evId,...e},sel=e.a?.[k]||[],max=R[k]?.max||1,c=countMonth(e.date.slice(0,7));
+    const sameDay=monthEvents(e.date.slice(0,7),'ALL').filter(x=>x.date===e.date&&x.id!==evId);
+    const nq=norm(q);
+    const cands=people().filter(p=>!nq||norm(p.name).includes(nq)).map(p=>{
+      const fl=[];let score=0;
+      const has=(p.roles||[]).includes(k),inCh=!(p.churches||[]).length||(p.churches||[]).includes(e.church);
+      if(!has)score+=100; if(!inCh)score+=50;
+      if(isOff(p,e.date,k,e.church)){fl.push(['r',offScope(p,e.date,e.church)==='louvor'?'folga do louvor':'folga']);score+=200}
+      if(R[k]?.f&&p.sex==='M'&&backsF(e.church)){fl.push(['r','só mulheres']);score+=300}
+      const oth=sameDay.filter(x=>x.church!==e.church&&Object.values(x.a||{}).some(v=>v.includes(p.id)));
+      if(oth.length){fl.push(['o','no '+oth[0].church+' neste dia']);score+=30}
+      const mine=evRoles(E).filter(r=>r!==k&&(e.a?.[r]||[]).includes(p.id));
+      if(mine.length){fl.push(['y','já: '+mine.map(r=>roleLabel(E,r)).join(', ')]);score+=10}
+      return {p,fl,score:score+(c[p.id+'|'+k]||0),has,inCh,n:c[p.id+'|'+k]||0}
+    }).sort((a,b)=>(sel.includes(b.p.id)-sel.includes(a.p.id))||a.score-b.score||norm(a.p.name).localeCompare(norm(b.p.name)));
+    const exact=people().some(p=>norm(p.name)===nq);
+    const same=monthEvents(e.date.slice(0,7),e.church).filter(x=>x.type===e.type&&x.id!==evId&&evRoles(x).includes(k));
+    shell(roleLabel(E,k),dd(e.date)+'/'+mm(e.date)+' · '+esc(evTitle(E))+' · '+CH[e.church]+(max>1?' · até '+max+' pessoas':''),
+     roleInfoHTML(k)+'<div class="sel">'+(sel.length?sel.map(p=>'<button class="chip" data-rm="'+p+'">'+esc(pname(p))+' ×</button>').join(''):'<span class="note">Ninguém escolhido ainda.</span>')+'</div>'+
+     '<input class="i" id="pkq" placeholder="Buscar ou cadastrar nome" value="'+esc(q)+'" autocomplete="off">'+
+     (q&&!exact?'<button class="btn" id="pk-new" style="margin-top:8px;width:100%">+ Cadastrar “'+esc(q)+'” como '+esc(R[k]?.l||k)+'</button>':'')+
+     '<div class="plist">'+cands.map(x=>'<button class="pi'+(x.score>=100&&!sel.includes(x.p.id)?' off':'')+'" data-pk="'+x.p.id+'" aria-pressed="'+sel.includes(x.p.id)+'"><span class="ck">'+(sel.includes(x.p.id)?'✓':'')+'</span><span class="pn">'+esc(x.p.name)+'<small>'+(x.has?x.n+'× nesta função no mês':'não faz '+esc(R[k]?.l||k))+(x.inCh?'':' · outra igreja')+'</small>'+(x.fl.length?'<span class="fls">'+x.fl.map(f=>'<span class="fl '+f[0]+'">'+esc(f[1])+'</span>').join('')+'</span>':'')+'</span></button>').join('')+'</div>'+
+     '<div class="foot">'+(same.length&&sel.length?'<button class="btn" id="pk-all">Repetir em todos os '+(e.type==='culto'?'cultos':'eventos “'+esc(TYPES[e.type].l)+'”')+' do mês</button>':'')+'<button class="btn" id="pk-clear">Limpar</button><button class="btn pri" id="pk-ok">Pronto</button></div>');
+    const qi=$('pkq');qi.oninput=()=>{q=qi.value;draw();const n=$('pkq');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+    const set=list=>{const ne=JSON.parse(JSON.stringify(e));ne.a=ne.a||{};ne.a[k]=list;saveE(evId,ne);render();draw()};
+    $('sheet').querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{const id=b.dataset.pk;if(sel.includes(id))set(sel.filter(x=>x!==id));else if(max===1){set([id]);closeSheet()}else if(sel.length<max)set([...sel,id]);else toast('Máximo de '+max+' pessoas nesta função.')});
+    $('sheet').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>set(sel.filter(x=>x!==b.dataset.rm)));
+    $('pk-clear').onclick=()=>set([]);
+    $('pk-ok').onclick=closeSheet;
+    if($('pk-new'))$('pk-new').onclick=()=>{const id=uid('p');saveP(id,{name:q.trim(),sex:R[k]?.f?'F':'',roles:[k],churches:[e.church],off:[]});q='';const s2=e.a?.[k]||[];set(max===1?[id]:[...s2,id].slice(0,max));if(max===1)closeSheet()};
+    if($('pk-all'))$('pk-all').onclick=()=>{const u=snapEvents(same.map(x=>x.id));for(const x of same){const ne=JSON.parse(JSON.stringify(S.events[x.id]));ne.a=ne.a||{};ne.a[k]=[...sel];saveE(x.id,ne)}closeSheet();render();setUndo(u,roleLabel(E,k)+' repetido em '+same.length+' eventos.')};
+  };
+  sheet(draw);
+}
+
+// editar/criar evento
+function editEvent(evId,preset){
+  const isNew=!evId;
+  let e=isNew?{church:ui.church==='ALL'?'DR':ui.church,date:preset||(ui.ym+'-01'),type:'culto',time:'',title:'',tag:'',a:{}}:JSON.parse(JSON.stringify(S.events[evId]));
+  if(!e.roles)e.roles=[...(TYPES[e.type]?.roles||[])];
+  let confirmDel=false;
+  const draw=()=>{
+    shell(isNew?'Novo evento':'Editar evento',isNew?'Escolha igreja, data e tipo':esc(evTitle(e))+' · '+CH[e.church],
+    '<label class="f">Igreja</label><div class="chips">'+['DR','GP'].map(c=>'<button class="chip" data-ec="'+c+'" aria-pressed="'+(e.church===c)+'">'+CH[c]+'</button>').join('')+'</div>'+
+    '<label class="f" for="ed">Data</label><input class="i" type="date" id="ed" value="'+e.date+'">'+
+    '<label class="f">Tipo</label><div class="chips">'+Object.entries(TYPES).map(([k,t])=>'<button class="chip" data-et="'+k+'" aria-pressed="'+(e.type===k)+'">'+t.l+'</button>').join('')+'</div>'+
+    '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px"><div><label class="f" for="etm">Horário</label><input class="i" id="etm" value="'+esc(e.time)+'" placeholder="20h"></div><div><label class="f" for="etg">Destaque</label><input class="i" id="etg" value="'+esc(e.tag)+'" placeholder="Ceia"></div></div>'+
+    '<label class="f" for="eob">Observação (aparece no cartão)</label><input class="i" id="eob" value="'+esc(e.obs||'')+'" placeholder="Ex.: Infantil faz apresentação">'+
+    '<label class="f" for="ett">Título (opcional)</label><input class="i" id="ett" value="'+esc(e.title)+'" placeholder="'+esc(TYPES[e.type].l)+'">'+
+    '<label class="f">Funções deste evento</label><div class="chips">'+ROLES.map(r=>'<button class="chip" data-er="'+r.k+'" aria-pressed="'+e.roles.includes(r.k)+'">'+esc(roleLabel(e,r.k))+'</button>').join('')+'</div>'+
+    (isNew?'':teamsBlock(e))+'<div class="foot">'+(isNew?'':'<button class="btn dan" id="ev-del">'+(confirmDel?'Toque de novo para apagar':'Apagar evento')+'</button><button class="btn" id="ev-dup">Duplicar</button>')+'<button class="btn pri" id="ev-ok">Salvar</button></div>');
+    const grab=()=>{e.date=$('ed').value||e.date;e.time=$('etm').value.trim();e.tag=$('etg').value.trim();e.title=$('ett').value.trim();e.obs=$('eob').value.trim()};
+    $('sheet').querySelectorAll('[data-ec]').forEach(b=>b.onclick=()=>{grab();e.church=b.dataset.ec;draw()});
+    $('sheet').querySelectorAll('[data-et]').forEach(b=>b.onclick=()=>{grab();e.type=b.dataset.et;e.roles=[...TYPES[e.type].roles];if(isNew)e.time=defTime(e);draw()});
+    $('sheet').querySelectorAll('[data-er]').forEach(b=>b.onclick=()=>{grab();const k=b.dataset.er;e.roles=e.roles.includes(k)?e.roles.filter(x=>x!==k):ROLES.map(r=>r.k).filter(x=>x===k||e.roles.includes(x));draw()});
+    $('ev-ok').onclick=()=>{grab();if(!/^\d{4}-\d\d-\d\d$/.test(e.date))return toast('Escolha uma data.');saveE(evId||uid('e'),e);if(e.date.slice(0,7)!==ui.ym)ui.ym=e.date.slice(0,7);closeSheet();render()};
+    if($('ev-del'))$('ev-del').onclick=()=>{if(!confirmDel){confirmDel=true;draw();return}const u=snapEvents([evId]);saveE(evId,null);closeSheet();render();setUndo(u,'Evento apagado.')};
+    bindTeams(evId,e,grab,draw);
+    if($('ev-dup'))$('ev-dup').onclick=()=>{grab();const n=JSON.parse(JSON.stringify(e));const d=pd(n.date);d.setDate(d.getDate()+7);n.date=fd(d);const id=uid('e');saveE(id,n);closeSheet();render();toast('Duplicado para '+dd(n.date)+'/'+mm(n.date)+'.')};
+  };
+  if(isNew)e.time=defTime(e);
+  openSheet=null;draw();
+}
+function defTime(e){const c=cfg();return e.type==='culto'?(c.culto?.[e.church]||''):e.type==='ensaio'?'':'20h'}
+
+// pessoa
+function editPerson(pid){
+  const isNew=!pid;
+  let p=isNew?{name:'',sex:'',roles:[],churches:ui.church==='ALL'?['DR','GP']:[ui.church],off:[],phone:'',obs:''}:JSON.parse(JSON.stringify(S.people[pid]));
+  p.off=p.off||[];p.roles=p.roles||[];p.churches=p.churches||[];p.phone=phoneOf(pid)||p.phone||'';const ph0=p.phone;
+  let confirmDel=false;
+  const draw=()=>{
+    const evs=pid?monthEvents(ui.ym,'ALL').filter(e=>Object.values(e.a||{}).some(v=>v.includes(pid))):[];
+    shell(isNew?'Nova pessoa':p.name||'Pessoa',isNew?'Cadastre nome, funções e folgas':evs.length+' escala(s) em '+MO[+ui.ym.slice(5)-1],
+    '<label class="f" for="pn">Nome</label><input class="i" id="pn" value="'+esc(p.name)+'" placeholder="Como aparece na escala">'+
+    '<label class="f" for="ptt">Título na liderança (opcional)</label><input class="i" id="ptt" value="'+esc(p.title||'')+'" placeholder="Presb., Pr., Diác."><p class="note">Aparece antes do nome só quando a pessoa prega, ministra a ceia, dá aula ou dirige.</p>'+
+    '<label class="f">Sexo</label><div class="chips">'+[['F','Mulher'],['M','Homem']].map(([v,l])=>'<button class="chip" data-sx="'+v+'" aria-pressed="'+(p.sex===v)+'">'+l+'</button>').join('')+'</div>'+
+    '<label class="f">Igrejas</label><div class="chips">'+['DR','GP'].map(c=>'<button class="chip" data-pc="'+c+'" aria-pressed="'+p.churches.includes(c)+'">'+CH[c]+'</button>').join('')+'</div>'+
+    '<label class="f">Funções</label><div class="chips">'+ROLES.map(r=>'<button class="chip" data-pr="'+r.k+'" aria-pressed="'+p.roles.includes(r.k)+'">'+esc(r.l)+'</button>').join('')+'</div>'+
+    '<label class="f" for="poff">Folgas e ausências</label><div style="display:flex;gap:8px"><input class="i" type="date" id="poff" style="flex:1"><button class="btn" id="poff-add">Adicionar</button></div><label class="ckl"><input type="checkbox" id="poff-l"> Folga só do louvor (pode servir em outras funções)</label><label class="f" for="poff-c">Vale para</label><select class="i" id="poff-c"><option value="">As duas igrejas</option><option value="DR">Só Del Rey</option><option value="GP">Só Guilherme Pires</option></select><div class="chips" style="margin-top:8px">'+p.off.slice().sort().map(d=>'<button class="chip" data-od="'+esc(d)+'">'+dd(d)+'/'+mm(d)+'/'+d.slice(2,4)+(d.split('|')[1]==='louvor'?' · só louvor':'')+(d.split('|')[2]?' · '+esc(d.split('|')[2]):'')+' ×</button>').join('')+'</div>'+
+    '<label class="f" for="pph">WhatsApp (opcional)</label><input class="i" id="pph" inputmode="tel" placeholder="(43) 90000-0000" value="'+esc(p.phone)+'"><p class="note">O telefone fica guardado à parte: só a coordenação (administradores) consegue ver.</p>'+(pid&&evs.length&&waNum(p.phone)?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waLink(pid,p.phone))+'">Enviar escala de '+MO[+ui.ym.slice(5)-1]+' no WhatsApp</a>':'')+
+    (pid?linkBlock(pid):'')+'<label class="f" for="pob">Observações</label><input class="i" id="pob" value="'+esc(p.obs)+'">'+
+    (evs.length?'<label class="f">Escalas no mês</label>'+evs.map(e=>'<div class="note">'+dd(e.date)+'/'+mm(e.date)+' · '+e.church+' · '+esc(evTitle(e))+': '+esc(evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid)).map(k=>roleLabel(e,k)).join(', '))+'</div>').join(''):'')+
+    '<div class="foot">'+(isNew?'':'<button class="btn dan" id="pdel">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>')+'<button class="btn pri" id="pok">Salvar</button></div>');
+    const grab=()=>{p.name=$('pn').value.trim();p.title=$('ptt').value.trim();p.phone=$('pph').value.trim();p.obs=$('pob').value.trim()};
+    if(pid)bindLink(pid);
+    $('sheet').querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{grab();p.sex=b.dataset.sx;draw()});
+    $('sheet').querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{grab();const c=b.dataset.pc;p.churches=p.churches.includes(c)?p.churches.filter(x=>x!==c):[...p.churches,c];draw()});
+    $('sheet').querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{grab();const k=b.dataset.pr;p.roles=p.roles.includes(k)?p.roles.filter(x=>x!==k):[...p.roles,k];draw()});
+    $('sheet').querySelectorAll('[data-od]').forEach(b=>b.onclick=()=>{grab();p.off=p.off.filter(x=>x!==b.dataset.od);draw()});
+    $('poff-add').onclick=()=>{grab();let v=$('poff').value;const oc=$('poff-c').value;if(v&&($('poff-l').checked||oc))v+='|'+($('poff-l').checked?'louvor':'all')+(oc?'|'+oc:'');if(v&&!p.off.includes(v))p.off.push(v);draw()};
+    $('pok').onclick=()=>{grab();if(!p.name)return toast('Digite o nome.');if(R.backs&&p.roles.includes('backs')&&p.sex==='M')toast('Atenção: backs são só mulheres.');const id=pid||uid('p'),ph=p.phone;p.phone='';saveP(id,p);if(ph!==ph0||(ph&&!S.contacts[id]))write('contacts',id,ph?{phone:ph}:null);closeSheet();render()};
+    if($('pdel'))$('pdel').onclick=()=>{if(!confirmDel){confirmDel=true;draw();return}
+      for(const[id,e]of Object.entries(S.events)){if(Object.values(e.a||{}).some(v=>v.includes(pid))){const ne=JSON.parse(JSON.stringify(e));for(const k in ne.a)ne.a[k]=ne.a[k].filter(x=>x!==pid);saveE(id,ne)}}
+      saveP(pid,null);if(S.contacts[pid])write('contacts',pid,null);closeSheet();render();toast('Pessoa apagada.')};
+  };
+  openSheet=null;draw();
+}
+
+// ---------- ações em lote ----------
+function genMonth(){
+  if(readOnly)return toast('Somente leitura.');
+  const[y,m]=ui.ym.split('-').map(Number),c=cfg(),created=[];
+  for(const ch of ui.church==='ALL'?['DR','GP']:[ui.church]){
+    const have=new Set(monthEvents(ui.ym,ch).map(e=>e.date));
+    for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d.setDate(d.getDate()+1)){
+      const ds=fd(d);if(have.has(ds))continue;
+      let type=null;if(d.getDay()===0)type='culto';else if(d.getDay()===+c.estudoDia[ch])type='estudo';
+      if(!type)continue;
+      const id=uid('e');created.push(id);
+      saveE(id,{church:ch,date:ds,type,time:type==='culto'?c.culto[ch]:c.estudoHora[ch],title:'',tag:'',roles:TYPES[type].roles.flatMap(r=>r==='kids'&&ch==='GP'&&type==='culto'?['kids','infanto']:[r]),a:{}});
+    }
+  }
+  render();
+  if(created.length)setUndo(created.map(id=>[id,null]),created.length+' eventos criados.');else toast('O mês já tem os cultos e estudos.');
+}
+function suggest(){
+  if(readOnly)return toast('Somente leitura.');
+  const evs=monthEvents(ui.ym,ui.church);if(!evs.length)return toast('Gere o mês primeiro.');
+  const u=snapEvents(evs.map(e=>e.id)),c=countMonth(ui.ym),all=monthEvents(ui.ym,'ALL');let filled=0;
+  const ppl=people();
+  for(const e of evs){
+    const ne=JSON.parse(JSON.stringify(S.events[e.id]));ne.a=ne.a||{};
+    for(const k of evRoles(e)){
+      const want=R[k]?.n??1,cur=ne.a[k]||[];
+      if(cur.length>=want||want===0)continue;
+      const busy=new Set(Object.entries(ne.a).filter(([r])=>!(isMusic(r)&&isMusic(k))).flatMap(([,v])=>v));
+      const otherCh=new Set(all.filter(x=>x.date===e.date&&x.church!==e.church).flatMap(x=>Object.values(S.events[x.id]?.a||{}).flat()));
+      const cands=ppl.filter(p=>(p.roles||[]).includes(k)&&(!(p.churches||[]).length||p.churches.includes(e.church))&&!isOff(p,e.date,k,e.church)&&!(R[k]?.f&&p.sex==='M'&&backsF(e.church))&&!busy.has(p.id)&&!otherCh.has(p.id)&&!cur.includes(p.id))
+        .map(p=>({p,s:(c[p.id+'|'+k]||0)*10+(c[p.id]||0)+Math.random()})).sort((a,b)=>a.s-b.s);
+      while(cur.length<want&&cands.length){const x=cands.shift().p;cur.push(x.id);busy.add(x.id);c[x.id+'|'+k]=(c[x.id+'|'+k]||0)+1;c[x.id]=(c[x.id]||0)+1;filled++}
+      ne.a[k]=cur;
+    }
+    if(JSON.stringify(ne)!==JSON.stringify(S.events[e.id]))saveE(e.id,ne);
+  }
+  render();
+  filled?setUndo(u,filled+' vagas preenchidas. Confira e ajuste.'):toast('Nenhuma vaga vazia com gente disponível. Marque as funções das pessoas.');
+}
+function waText(){
+  const evs=monthEvents(ui.ym,ui.church);if(!evs.length)return toast('Nada para copiar.');
+  const[y,m]=ui.ym.split('-');
+  let t='*Escala de '+MO[+m-1]+' '+y+'*'+(ui.church!=='ALL'?' · '+CH[ui.church]:'')+'\n';
+  for(const e of evs){
+    t+='\n*'+dd(e.date)+'/'+mm(e.date)+' · '+evTitle(e)+'*'+(ui.church==='ALL'?' ('+e.church+')':'')+(e.tag?' · '+e.tag:'')+'\n_'+evSub(e)+'_\n'+(e.obs?e.obs+'\n':'');
+    for(const k of evRoles(e)){const v=(e.a?.[k]||[]).map(x=>pname(x,k)).join(', ');if(v)t+=roleLabel(e,k)+': '+v+'\n'}
+  }
+  navigator.clipboard.writeText(t).then(()=>toast('Texto copiado. Cole no WhatsApp.'),()=>{shell('Copiar texto','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null});
+}
+
+// ---------- imagem ----------
+function exportDialog(){
+  let ch=ui.church==='ALL'?'DR':ui.church,part='domingos';
+  const draw=()=>{
+    shell('Imagem para WhatsApp',MO[+ui.ym.slice(5)-1]+' '+ui.ym.slice(0,4),
+    '<label class="f">Igreja</label><div class="chips">'+['DR','GP'].map(c=>'<button class="chip" data-xc="'+c+'" aria-pressed="'+(ch===c)+'">'+CH[c]+'</button>').join('')+'</div>'+
+    '<label class="f">O que incluir</label><div class="chips">'+[['domingos','Cultos de domingo'],['semana','Estudos e reuniões'],['tudo','Tudo']].map(([v,l])=>'<button class="chip" data-xp="'+v+'" aria-pressed="'+(part===v)+'">'+l+'</button>').join('')+'</div>'+
+    '<div class="foot"><button class="btn pri" id="xgo">Gerar imagem</button></div><div class="prev" id="xprev"></div>');
+    $('sheet').querySelectorAll('[data-xc]').forEach(b=>b.onclick=()=>{ch=b.dataset.xc;draw()});
+    $('sheet').querySelectorAll('[data-xp]').forEach(b=>b.onclick=()=>{part=b.dataset.xp;draw()});
+    $('xgo').onclick=()=>makeImage(ch,part);
+  };
+  sheet(draw);openSheet=null;
+}
+const XG={culto:'linear-gradient(100deg,#4a62f2,#6b4fd6)',estudo:'linear-gradient(100deg,#4a62f2,#6b4fd6)',oracao:'linear-gradient(100deg,#5f6782,#7d86a3)',outro:'linear-gradient(100deg,#5f6782,#7d86a3)',mulheres:'linear-gradient(100deg,#d4569a,#9d50d2)',jovens:'linear-gradient(100deg,#0f9f9a,#2d6be6)',ensaio:'linear-gradient(100deg,#e08a12,#e35d3a)'};
+function xCard(e,full){
+  let rl=evRoles(e);const ji=joinInst(e.church)&&rl.some(k=>R[k]?.inst);const inst=rl.filter(k=>R[k]?.inst).flatMap(k=>e.a?.[k]||[]).filter((v,i,a)=>a.indexOf(v)===i);
+  if(ji){const at=rl.findIndex(k=>R[k]?.inst);rl=rl.filter(k=>!R[k]?.inst);rl.splice(at,0,'__inst')}
+  const rows=rl.map((k,i)=>{const v=k==='__inst'?inst.map(pname):(e.a?.[k]||[]).map(x=>pname(x,k));if(!v.length)return '';
+    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;border-top:1px solid #c9cee3;background:'+(i%2?'#eceef7':'#f5f6fb')+'"><span style="flex:none;width:180px;font:700 15px/1.35 Montserrat;letter-spacing:2px;color:#6b7290;text-transform:uppercase">'+esc(k==='__inst'?'Instrumental':R[k]?.x||roleLabel(e,k))+'</span><span style="flex:1;font:700 21px/1.3 Montserrat;text-align:right;color:'+(R[k]?.hi?'#3346d6':'#151a2e')+'">'+v.map(n=>'<span style="white-space:nowrap">'+esc(n)+'</span>').join(' · ')+'</span></div>'}).join('');
+  return '<div style="background:#f5f6fb;border-radius:22px;overflow:hidden;'+(full?'grid-column:1/-1;justify-self:center;width:calc(50% - 14px)':'')+'"><div style="background:'+(XG[e.type]||XG.culto)+';color:#fff;display:flex;align-items:center;gap:20px;padding:20px 24px"><span style="font:800 54px/1 Montserrat;letter-spacing:-1px">'+dd(e.date)+'<span style="font-size:24px;opacity:.85">/'+mm(e.date)+'</span></span><span style="flex:1;line-height:1.2"><b style="display:block;font:800 22px Montserrat;letter-spacing:1.5px;text-transform:uppercase;white-space:nowrap">'+esc(evTitle(e))+'</b><span style="font:600 15px Montserrat;letter-spacing:3px;text-transform:uppercase;opacity:.9;white-space:nowrap">'+esc(evSub(e))+'</span>'+(e.tag?'<span style="display:inline-block;margin-left:12px;background:#ffd24a;color:#3a2a00;font:800 13px/1 Montserrat;letter-spacing:2px;padding:5px 12px;border-radius:99px;text-transform:uppercase;vertical-align:1px">'+esc(e.tag)+'</span>':'')+'</span></div>'+(e.obs?'<div style="padding:12px 24px;font:600 17px/1.4 Montserrat;color:#4a5270;background:#fff6d6">'+esc(e.obs)+'</div>':'')+rows+'</div>';
+}
+function xSection(title,evs){
+  if(!evs.length)return '';
+  return (title?'<div style="display:flex;align-items:center;gap:20px;margin:34px 0 20px"><span style="font:800 19px Montserrat;letter-spacing:5px;color:#fff;white-space:nowrap">'+title+'</span><span style="flex:1;height:2px;background:#3a4166"></span></div>':'<div style="height:28px"></div>')+
+   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:28px">'+evs.map((e,i)=>xCard(e,evs.length%2===1&&i===evs.length-1)).join('')+'</div>';
+}
+async function makeImage(ch,part){
+  const evs=monthEvents(ui.ym,ch);
+  const sun=evs.filter(e=>e.type==='culto'),est=evs.filter(e=>e.type==='estudo'),oth=evs.filter(e=>e.type!=='culto'&&e.type!=='estudo');
+  const[y,m]=ui.ym.split('-'),c=cfg(),dia=WD[+c.estudoDia[ch]].toLowerCase();
+  const sub=part==='domingos'?'Cultos de domingo · '+y:part==='semana'?dia.charAt(0).toUpperCase()+dia.slice(1)+'s de estudo e reuniões · '+y:'Programação do mês · '+y;
+  const body=part==='domingos'?xSection('',sun):part==='semana'?xSection(dia.toUpperCase()+'S DE ESTUDO',est)+xSection('REUNIÕES ESPECIAIS',oth):xSection('CULTOS',sun)+xSection('ESTUDOS E REUNIÕES',[...est,...oth]);
+  if(!body)return toast('Não há eventos para essa imagem.');
+  const rem=c.reminders?.[ch]||[];
+  const logo=$('logo').src;
+  $('stage').innerHTML='<div id="xnode" style="width:1080px;padding:56px 48px 40px;background:linear-gradient(160deg,#161c34,#10142a 60%,#1b1840);color:#fff;font-family:Montserrat">'+
+   '<div style="display:flex;align-items:center;gap:30px"><img src="'+logo+'" style="width:104px;height:113px"><div style="flex:1"><div style="font:800 21px Montserrat;letter-spacing:7px;color:#8f9dff">VI IPR LONDRINA</div><div style="font:700 68px/1.1 \'Playfair Display\',serif">Escala de '+MO[+m-1]+'</div><div style="font:600 23px Montserrat;letter-spacing:1.5px;color:#dfe3ff">'+esc(sub)+'</div></div><div style="align-self:flex-start;background:#fff;color:#151a2e;font:800 19px Montserrat;letter-spacing:3px;padding:12px 26px;border-radius:99px;text-transform:uppercase">'+CH[ch]+'</div></div>'+
+   body+
+   (rem.length?'<div style="margin-top:40px;background:#232842;border:1px solid #343b5e;border-radius:22px;padding:26px 30px"><div style="font:800 17px Montserrat;letter-spacing:5px;color:#8f9dff;margin-bottom:12px">LEMBRETES</div>'+rem.map((r,i)=>'<div style="font:500 18px/1.65 Montserrat;color:#e4e7f7">'+(i+1)+'. '+esc(r)+'</div>').join('')+'</div>':'')+
+   '<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:34px"><img src="'+logo+'" style="width:26px;height:28px"><span style="font:700 16px Montserrat;letter-spacing:5px;color:#9aa3c7">VI IGREJA PRESBITERIANA RENOVADA DE LONDRINA</span></div></div>';
+  const pv=$('xprev');if(pv)pv.innerHTML='<p class="note">Gerando…</p>';
+  try{
+    await document.fonts.ready;
+    if(!window.html2canvas)throw new Error('lib');
+    const cv=await html2canvas($('xnode'),{scale:1,backgroundColor:'#10142a',useCORS:true,logging:false});
+    const url=cv.toDataURL('image/png');
+    $('stage').innerHTML='';
+    const fname='escala-'+MO[+m-1].toLowerCase()+'-'+ch+'-'+part+'.png';
+    const dl=await window.claude?.use?.('downloads').catch(()=>null);
+    const p=$('xprev');if(!p)return;
+    p.innerHTML='<div class="foot" style="margin-top:0;margin-bottom:10px">'+(dl?'<button class="btn pri" id="xdl">Baixar imagem</button>':'<a class="btn pri" download="'+fname+'" href="'+url+'">Baixar imagem</a>')+'</div><p class="note">'+(dl?'Ou t':'T')+'oque e segure a imagem para salvar ou compartilhar.</p><img alt="Escala gerada" src="'+url+'">';
+    if(dl)$('xdl').onclick=async()=>{try{const b=atob(url.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);await dl.save({filename:fname,data:new Blob([a],{type:'image/png'})})}catch(e){toast('Download cancelado.')}};
+  }catch(err){$('stage').innerHTML='';if($('xprev'))$('xprev').innerHTML='<p class="note">Não consegui gerar a imagem agora. Tente de novo.</p>'}
+}
+
+// ---------- funções, times, whatsapp ----------
+const joinInst=ch=>{const v=cfg().joinInst;return v&&ch in v?!!v[ch]:ch==='DR'};
+function schedTag(pid){const t=fd(today);const ds=Object.values(S.events).filter(e=>Object.values(e.a||{}).some(v=>v.includes(pid))).map(e=>e.date).sort();if(!ds.length)return '';const nx=ds.find(d=>d>=t);return nx?'próxima '+dd(nx)+'/'+mm(nx):'última '+dd(ds[ds.length-1])+'/'+mm(ds[ds.length-1])}
+const lastOf=schedTag;
+function roleInfoHTML(k){const i=cfg().roleInfo?.[k];if(!i||(!i.desc&&!(i.check||[]).length))return '';return '<details class="ri"><summary>O que essa função faz</summary>'+(i.desc?'<p>'+esc(i.desc)+'</p>':'')+((i.check||[]).length?'<ul>'+i.check.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+'</details>'}
+const waNum=ph=>{let d=String(ph||'').replace(/\D/g,'');if(d.length===10||d.length===11)d='55'+d;return /^55\d{10,11}$/.test(d)?d:''};
+const phoneOf=pid=>pid?(S.contacts[pid]?.phone||S.people[pid]?.phone||''):'';
+function waLink(pid,ph){
+  const p=S.people[pid],evs=monthEvents(ui.ym,'ALL').filter(e=>Object.values(e.a||{}).some(v=>v.includes(pid)));
+  let t='Olá, '+(p?.name||'').replace(/^(Pr|Presb)\.\s*/,'').split(' ')[0]+'! Sua escala de '+MO[+ui.ym.slice(5)-1]+':\n';
+  const ks=new Set();
+  for(const e of evs){const rs=evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid));rs.forEach(k=>ks.add(k));t+='\n• '+dd(e.date)+'/'+mm(e.date)+' ('+WD[pd(e.date).getDay()]+') · '+CH[e.church]+' · '+evTitle(e)+': '+rs.map(k=>roleLabel(e,k)).join(', ')}
+  const inf=cfg().roleInfo||{};for(const k of ks){const c=inf[k]?.check||[];if(c.length)t+='\n\n'+(R[k]?.l||k)+':\n'+c.map(x=>'✔ '+x).join('\n')}
+  const lk=linkOf(pid);if(lk)t+='\n\nConfirme sua presença ou peça troca por aqui: '+lk;
+  return 'https://wa.me/'+waNum(ph)+'?text='+encodeURIComponent(t);
+}
+function teamsBlock(e){
+  const ts=Object.entries(S.teams).filter(([,t])=>!t.church||t.church===e.church);
+  return '<label class="f">Times</label>'+(ts.length?'<div class="chips">'+ts.map(([id,t])=>'<button class="chip" data-tm="'+id+'">Aplicar '+esc(t.name)+'</button>').join('')+'</div>':'<p class="note">Nenhum time salvo ainda para '+CH[e.church]+'.</p>')+
+   '<div style="display:flex;gap:8px;margin-top:8px"><input class="i" id="tmn" placeholder="Nome do time (ex.: Louvor A)" style="flex:1"><button class="btn" id="tm-save">Salvar como time</button></div>';
+}
+function bindTeams(evId,e,grab,draw){
+  $('sheet').querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{grab();const t=S.teams[b.dataset.tm];if(!t)return;e.a=e.a||{};for(const[k,v]of Object.entries(t.a||{})){if(!e.roles.includes(k))e.roles=ROLES.map(r=>r.k).filter(x=>x===k||e.roles.includes(x));e.a[k]=[...v]}draw();toast('Time '+t.name+' aplicado. Toque em Salvar.')});
+  const sv=$('tm-save');if(sv)sv.onclick=()=>{grab();const n=$('tmn').value.trim();if(!n)return toast('Dê um nome ao time.');const a={};for(const[k,v]of Object.entries(e.a||{}))if(v.length&&['Louvor','Mídia'].includes(R[k]?.d))a[k]=[...v];if(!Object.keys(a).length)return toast('Escale o louvor ou a mídia antes de salvar o time.');write('teams',uid('t'),{name:n,church:e.church,a});toast('Time '+n+' salvo.')};
+}
+function vFuncoes(){
+  const inf=cfg().roleInfo||{};
+  return '<h3 class="sec">Departamentos e funções</h3><p class="note">Toque numa função para escrever o que se espera dela e o checklist. Isso aparece na hora de escalar e vai junto na mensagem do WhatsApp.</p>'+
+   deps().map(d=>{const rs=ROLES.filter(r=>r.d===d);if(!rs.length)return '';return '<div class="dep"><b>'+esc(d)+'</b><div class="chips">'+rs.map(r=>'<button class="chip" data-role-ed="'+r.k+'">'+esc(r.l)+((inf[r.k]?.check||[]).length?' ✓':'')+'</button>').join('')+'</div></div>'}).join('')+
+   '<div class="foot"><button class="btn" id="role-add">+ Nova função</button></div>';
+}
+function vTimes(){
+  const ts=Object.entries(S.teams);
+  return '<h3 class="sec">Times</h3><p class="note">Para criar um time, abra um evento já escalado (toque no topo do cartão) e use “Salvar como time”. O time guarda o louvor e a mídia daquele dia. Depois é só aplicar em outro evento.</p>'+
+   ts.map(([id,t])=>'<div class="al" style="border-left-color:var(--ac)"><span class="alb"><b>'+esc(t.name)+' · '+esc(t.church||'')+'</b><span>'+esc(Object.entries(t.a||{}).map(([k,v])=>(R[k]?.l||k)+': '+v.map(pname).join(', ')).join(' · '))+'</span></span><button class="btn sm dan" data-tmdel="'+id+'">'+(ui.tmdel===id?'Confirmar':'Apagar')+'</button></div>').join('');
+}
+function editRole(k){
+  const c=JSON.parse(JSON.stringify(cfg()));c.roleInfo=c.roleInfo||{};c.extraRoles=c.extraRoles||[];
+  const isBase=k&&BASE_ROLES.some(r=>r.k===k),ex=c.extraRoles.find(r=>r.k===k);
+  const r=k?R[k]:{l:'',d:'Liderança'},info=c.roleInfo[k]||{};
+  shell(k?r.l:'Nova função',isBase?'Função padrão':'Função criada por vocês',
+   (isBase?'':'<label class="f" for="rl-n">Nome</label><input class="i" id="rl-n" value="'+esc(r.l)+'"><label class="f" for="rl-d">Departamento</label><input class="i" id="rl-d" list="rl-dl" value="'+esc(r.d||'')+'"><datalist id="rl-dl">'+deps().map(d=>'<option value="'+esc(d)+'">').join('')+'</datalist><label class="f" for="rl-m">Quantas pessoas no máximo</label><input class="i" id="rl-m" type="number" min="1" max="10" value="'+(r.max||1)+'">')+
+   '<label class="f" for="rl-desc">O que se espera</label><textarea class="i" id="rl-desc" placeholder="Ex.: Chegar 30 min antes e receber as pessoas na porta">'+esc(info.desc||'')+'</textarea>'+
+   '<label class="f" for="rl-ck">Checklist (um item por linha)</label><textarea class="i" id="rl-ck" placeholder="Conferir água do púlpito&#10;Ligar ar-condicionado">'+esc((info.check||[]).join('\n'))+'</textarea>'+
+   '<div class="foot">'+(ex?'<button class="btn dan" id="rl-del">Apagar função</button>':'')+'<button class="btn pri" id="rl-ok">Salvar</button></div>');
+  openSheet=null;
+  $('rl-ok').onclick=()=>{
+    let key=k;
+    if(!isBase){const n=$('rl-n').value.trim();if(!n)return toast('Digite o nome.');const d=$('rl-d').value.trim()||'Outros',mx=Math.max(1,+$('rl-m').value||1);
+      if(!key)key='x_'+norm(n).replace(/[^a-z0-9]+/g,'_').slice(0,20)+'_'+Math.random().toString(36).slice(2,5);
+      const o={k:key,l:n,d,max:mx};const i=c.extraRoles.findIndex(x=>x.k===key);if(i>=0)c.extraRoles[i]=o;else c.extraRoles.push(o)}
+    c.roleInfo[key]={desc:$('rl-desc').value.trim(),check:$('rl-ck').value.split('\n').map(x=>x.trim()).filter(Boolean)};
+    saveCfg(c);closeSheet();render();toast('Função salva.')};
+  if($('rl-del'))$('rl-del').onclick=()=>{c.extraRoles=c.extraRoles.filter(x=>x.k!==k);delete c.roleInfo[k];saveCfg(c);closeSheet();render();toast('Função apagada.')};
+}
+
+// ---------- cronograma e repertório ----------
+const PT={titulo:'Título',aviso:'Aviso',musica:'Música',texto:'Texto bíblico',midia:'Mídia',livre:'Item livre'};
+const PD={titulo:'Separador',aviso:'Comunicados e ofertas',musica:'Escolher do repertório',texto:'Pregação ou palavra',midia:'Vídeo, imagem ou áudio',livre:'Item não específico'};
+function parseT(s){const m=/(\d{1,2})\s*[h:]\s*(\d{2})?/i.exec(s||'');return m?(+m[1])*60+(+(m[2]||0)):null}
+const hhmm=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+function curEvent(){const evs=monthEvents(ui.ym,ui.church);return evs.find(e=>e.id===ui.pev)||evs.find(e=>e.date>=fd(today))||evs[0]}
+function vCulto(){
+  const sub='<div class="seg2">'+[['plan','Cronograma do culto'],['rep','Repertório']].map(([k,l])=>'<button data-cv="'+k+'" aria-pressed="'+((ui.cv||'plan')===k)+'">'+l+'</button>').join('')+'</div>';
+  if(ui.cv==='rep')return sub+vRep();
+  const evs=monthEvents(ui.ym,ui.church);
+  if(!evs.length)return sub+'<div class="empty"><b>Nenhum evento neste mês</b>Crie os eventos na aba Escala.</div>';
+  const ev=curEvent(),plan=ev.plan||[];let t0=parseT(ev.time);
+  const sec=s=>{const its=plan.map((x,i)=>[x,i]).filter(([x])=>x.sec===s);let tt=s==='durante'?t0:null;
+    return '<div class="psec"><div class="psh"><b>'+(s==='antes'?'Antes':'Durante')+'</b><span>'+its.length+' itens'+(its.reduce((a,[x])=>a+(+x.min||0),0)?' · '+its.reduce((a,[x])=>a+(+x.min||0),0)+' min':'')+'</span></div>'+
+    its.map(([x,i])=>{const st=tt!=null&&x.t!=='titulo'?hhmm(tt):'';if(tt!=null)tt+=(+x.min||0);const so=x.t==='musica'&&S.songs[x.song];
+      if(x.t==='titulo')return '<div class="pit pt"><button class="pb" data-pi="'+i+'"><b>'+esc(x.title||'Título')+'</b></button>'+mv(i)+'</div>';
+      return '<div class="pit"><button class="pb" data-pi="'+i+'"><span class="ptm">'+st+'</span><span class="pc"><small>'+PT[x.t]+(x.min?' · '+x.min+' min':'')+(x.resp?' · '+esc(x.resp):'')+'</small><b>'+esc(so?so.title:x.title||PT[x.t])+'</b>'+(so?'<span>'+esc([so.artist,so.tom?'Tom '+so.tom:''].filter(Boolean).join(' · '))+'</span>':'')+(x.det?'<span>'+esc(x.det)+'</span>':'')+'</span></button>'+mv(i)+'</div>'}).join('')+
+    '<button class="btn sm" data-padd="'+s+'">+ Adicionar</button></div>'};
+  const mv=i=>'<span class="mv"><button data-pup="'+i+'" aria-label="Subir">↑</button><button data-pdn="'+i+'" aria-label="Descer">↓</button></span>';
+  return sub+'<div class="chips hs" style="margin-bottom:12px">'+evs.map(e=>'<button class="chip" data-pev="'+e.id+'" aria-pressed="'+(e.id===ev.id)+'">'+dd(e.date)+'/'+mm(e.date)+(ui.church==='ALL'?' '+e.church:'')+' · '+esc(evTitle(e))+'</button>').join('')+'</div>'+
+   '<div class="ev" style="margin-bottom:14px"><div class="eh '+ev.type+'"><span class="dt">'+dd(ev.date)+'<small>/'+mm(ev.date)+'</small></span><span class="et"><b>Cronograma</b><span>'+esc(CH[ev.church]+' · '+evSub(ev))+'</span></span></div></div>'+
+   (t0==null?'<p class="note">Coloque o horário do evento (ex.: 19h00) para o app calcular a hora de cada item.</p>':'')+
+   sec('antes')+sec('durante')+'<div class="foot"><button class="btn" id="pl-copy">Copiar cronograma</button>'+(plan.length?'':'<button class="btn" id="pl-tpl">Usar modelo de culto</button>')+'</div>';
+}
+function planText(ev){const plan=ev.plan||[];let t='*Cronograma · '+dd(ev.date)+'/'+mm(ev.date)+' · '+CH[ev.church]+'*\n_'+evSub(ev)+'_\n';let tt=parseT(ev.time);
+  for(const s of['antes','durante']){const its=plan.filter(x=>x.sec===s);if(!its.length)continue;t+='\n*'+(s==='antes'?'ANTES':'DURANTE')+'*\n';let c=s==='durante'?tt:null;
+    for(const x of its){if(x.t==='titulo'){t+='\n_'+x.title+'_\n';continue}const so=x.t==='musica'&&S.songs[x.song];t+=(c!=null?hhmm(c)+' ':'')+'• '+(so?so.title+(so.tom?' ('+so.tom+')':''):x.title||PT[x.t])+(x.resp?' – '+x.resp:'')+(x.det?' – '+x.det:'')+'\n';if(c!=null)c+=(+x.min||0)}}
+  return t}
+function editItem(evId,idx,secName){
+  const e0=S.events[evId];if(!e0)return;const isNew=idx==null;
+  let x=isNew?{sec:secName,t:null,title:'',det:'',min:'',resp:'',song:''}:Object.assign({},e0.plan[idx]);
+  const draw=()=>{
+    if(!x.t){shell('O que você quer adicionar?',secName==='antes'?'Antes do culto':'Durante o culto','<div class="plist">'+Object.keys(PT).map(k=>'<button class="pi" data-ty="'+k+'"><span class="pn">'+PT[k]+'<small>'+PD[k]+'</small></span><span>›</span></button>').join('')+'</div>');
+      $('sheet').querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>{x.t=b.dataset.ty;draw()});return}
+    const songs=Object.entries(S.songs).sort((a,b)=>norm(a[1].title).localeCompare(norm(b[1].title)));
+    const detL={texto:'Referência (ex.: João 3.16)',midia:'Link ou nome do arquivo',aviso:'Texto do aviso',musica:'Observação (ex.: só refrão)',livre:'Detalhe',titulo:''}[x.t];
+    shell(PT[x.t],isNew?'Novo item':'Editar item',
+     (x.t==='musica'?'<label class="f" for="it-s">Música do repertório</label><select class="i" id="it-s"><option value="">Escolher…</option>'+songs.map(([id,s])=>'<option value="'+id+'"'+(x.song===id?' selected':'')+'>'+esc(s.title)+(s.artist?' – '+esc(s.artist):'')+(s.tom?' ('+esc(s.tom)+')':'')+'</option>').join('')+'</select>'+(songs.length?'':'<p class="note">O repertório está vazio. Cadastre músicas na aba Culto › Repertório, ou escreva o nome abaixo.</p>'):'')+
+     '<label class="f" for="it-t">'+(x.t==='musica'?'Ou escreva o nome':'Título')+'</label><input class="i" id="it-t" value="'+esc(x.title)+'">'+
+     (x.t==='titulo'?'':'<label class="f" for="it-d">'+detL+'</label><input class="i" id="it-d" value="'+esc(x.det)+'"><div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div><label class="f" for="it-m">Duração (min)</label><input class="i" id="it-m" type="number" min="0" max="240" value="'+esc(x.min)+'"></div><div><label class="f" for="it-r">Responsável</label><input class="i" id="it-r" list="it-rl" value="'+esc(x.resp)+'"><datalist id="it-rl">'+people().map(p=>'<option value="'+esc(p.name)+'">').join('')+'</datalist></div></div>')+
+     '<div class="foot">'+(isNew?'':'<button class="btn dan" id="it-del">Apagar</button>')+'<button class="btn pri" id="it-ok">Salvar</button></div>');
+    $('it-ok').onclick=()=>{x.title=$('it-t').value.trim();if($('it-s'))x.song=$('it-s').value;if($('it-d')){x.det=$('it-d').value.trim();x.min=$('it-m').value;x.resp=$('it-r').value.trim()}
+      const e=JSON.parse(JSON.stringify(S.events[evId]));e.plan=e.plan||[];if(isNew){x.id=uid('i');const last=e.plan.map(y=>y.sec).lastIndexOf(x.sec);e.plan.splice(last<0?(x.sec==='antes'?0:e.plan.length):last+1,0,x)}else e.plan[idx]=x;saveE(evId,e);closeSheet();render()};
+    if($('it-del'))$('it-del').onclick=()=>{const e=JSON.parse(JSON.stringify(S.events[evId]));e.plan.splice(idx,1);saveE(evId,e);closeSheet();render()};
+  };
+  openSheet=null;draw();
+}
+function movePlan(evId,i,d){const e=JSON.parse(JSON.stringify(S.events[evId]));const p=e.plan||[];const j=i+d;if(j<0||j>=p.length)return;if(p[j].sec!==p[i].sec){p[i].sec=p[j].sec}else{[p[i],p[j]]=[p[j],p[i]]}saveE(evId,e);render()}
+function songPlays(){const m={};for(const e of Object.values(S.events))for(const x of e.plan||[])if(x.song){const o=m[x.song]=m[x.song]||{n:0,last:''};o.n++;if(e.date>o.last)o.last=e.date}return m}
+function vRep(){
+  const q=norm(ui.sq),pl=songPlays();
+  const list=Object.entries(S.songs).filter(([,s])=>(!q||norm(s.title+' '+s.artist+' '+(s.tags||'')).includes(q))&&(ui.sf!=='fav'||s.fav)).sort((a,b)=>norm(a[1].title).localeCompare(norm(b[1].title)));
+  return '<div class="actions"><button class="btn pri" id="song-add">+ Música</button></div><input class="i" id="sq" placeholder="Pesquisar música no repertório" value="'+esc(ui.sq||'')+'"><div class="chips" style="margin:10px 0 14px">'+[['','Todas'],['fav','Favoritas']].map(([k,l])=>'<button class="chip" data-sf="'+k+'" aria-pressed="'+((ui.sf||'')===k)+'">'+l+'</button>').join('')+'</div>'+
+   (list.length?list.map(([id,s])=>{const p=pl[id];return '<button class="prow" data-song="'+id+'"><span class="pn">'+(s.fav?'★ ':'')+esc(s.title)+'<small>'+esc([s.artist,s.tom?'Tom '+s.tom:'',s.bpm?s.bpm+' bpm':'',s.tags].filter(Boolean).join(' · '))+'</small></span><span class="cnt">'+(p?p.n:0)+'<small>'+(p?'últ. '+dd(p.last)+'/'+mm(p.last):'vezes')+'</small></span></button>'}).join(''):'<div class="empty"><b>Nenhuma música'+(q||ui.sf?' encontrada':' no repertório')+'</b>Cadastre as músicas com tom, BPM e o link da cifra ou do vídeo.</div>');
+}
+function editSong(id){
+  const s=id?Object.assign({},S.songs[id]):{title:'',artist:'',tom:'',bpm:'',link:'',tags:'',fav:false,obs:''};
+  shell(id?s.title:'Nova música','Repertório',
+   '<label class="f" for="sg-t">Título</label><input class="i" id="sg-t" value="'+esc(s.title)+'"><label class="f" for="sg-a">Artista</label><input class="i" id="sg-a" value="'+esc(s.artist)+'">'+
+   '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div><label class="f" for="sg-k">Tom</label><input class="i" id="sg-k" value="'+esc(s.tom)+'" placeholder="G"></div><div><label class="f" for="sg-b">BPM</label><input class="i" id="sg-b" type="number" value="'+esc(s.bpm)+'"></div></div>'+
+   '<label class="f" for="sg-l">Link da cifra ou vídeo</label><input class="i" id="sg-l" type="url" value="'+esc(s.link)+'" placeholder="https://">'+(/^https:\/\//.test(s.link||'')?'<a class="btn" style="margin-top:8px;display:inline-flex;align-items:center" href="'+esc(s.link)+'" target="_blank" rel="noopener">Abrir link</a>':'')+
+   '<label class="f" for="sg-g">Tags</label><input class="i" id="sg-g" value="'+esc(s.tags)+'" placeholder="Adoração, Ceia, Páscoa">'+
+   '<label class="f" for="sg-o">Observações</label><input class="i" id="sg-o" value="'+esc(s.obs)+'">'+
+   '<label class="ckl"><input type="checkbox" id="sg-f"'+(s.fav?' checked':'')+'> Favorita</label>'+
+   '<div class="foot">'+(id?'<button class="btn dan" id="sg-del">Apagar</button>':'')+'<button class="btn pri" id="sg-ok">Salvar</button></div>');
+  openSheet=null;
+  $('sg-ok').onclick=()=>{const o={title:$('sg-t').value.trim(),artist:$('sg-a').value.trim(),tom:$('sg-k').value.trim(),bpm:$('sg-b').value,link:$('sg-l').value.trim(),tags:$('sg-g').value.trim(),obs:$('sg-o').value.trim(),fav:$('sg-f').checked};if(!o.title)return toast('Digite o título.');write('songs',id||uid('s'),o);closeSheet();render()};
+  if($('sg-del'))$('sg-del').onclick=()=>{write('songs',id,null);closeSheet();render();toast('Música apagada.')};
+}
+const TPL=[['antes','livre','Oração com a equipe',10],['antes','livre','Passagem de som',20],['durante','livre','Abertura e boas-vindas',5],['durante','titulo','Louvor',0],['durante','musica','',5],['durante','musica','',5],['durante','musica','',5],['durante','aviso','Avisos e ofertas',10],['durante','texto','Pregação',40],['durante','livre','Oração final e bênção',5]];
+
+// ---------- painel ----------
+function vPainel(iss){
+  const evs=monthEvents(ui.ym,ui.church),c=countMonth(ui.ym);let want=0,got=0;const dep={};
+  for(const e of evs)for(const k of evRoles(e)){const w=R[k]?.n??1;if(!w)continue;const g=Math.min(w,(e.a?.[k]||[]).length);want+=w;got+=g;const d=R[k]?.d||'Outros';dep[d]=dep[d]||[0,0];dep[d][0]+=w;dep[d][1]+=g}
+  const ppl=people().filter(p=>ui.church==='ALL'||(p.churches||[]).includes(ui.church));
+  const used=ppl.filter(p=>c[p.id]).sort((a,b)=>c[b.id]-c[a.id]),idle=ppl.filter(p=>!c[p.id]&&(p.roles||[]).length);
+  const mx=Math.max(1,...used.map(p=>c[p.id])),lim=cfg().limite||4,pc=want?Math.round(got*100/want):0;
+  const bad=iss.filter(x=>!x.ok&&x.lv>=2).length;
+  return '<div class="kpis">'+[[evs.length,'eventos no mês'],[pc+'%','vagas preenchidas',got+' de '+want],[used.length,'pessoas escaladas'],[bad,'alertas importantes']].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+s+'</small>':'')+'</div>').join('')+'</div>'+
+   '<h3 class="sec">Vagas por departamento</h3>'+Object.entries(dep).map(([d,[w,g]])=>'<div class="hb"><span>'+esc(d)+'</span><i><em style="width:'+Math.round(g*100/w)+'%"></em></i><b>'+g+'/'+w+'</b></div>').join('')+
+   '<h3 class="sec">Quem mais serve em '+MO[+ui.ym.slice(5)-1]+'</h3>'+(used.length?used.slice(0,15).map(p=>'<div class="hb'+(c[p.id]>lim?' over':'')+'"><span>'+esc(p.name)+'</span><i><em style="width:'+Math.round(c[p.id]*100/mx)+'%"></em></i><b>'+c[p.id]+'</b></div>').join(''):'<p class="note">Ninguém escalado ainda.</p>')+
+   (idle.length?'<h3 class="sec">Sem escala no mês ('+idle.length+')</h3><div class="chips">'+idle.map(p=>'<button class="chip" data-person="'+p.id+'">'+esc(p.name)+'</button>').join('')+'</div>':'')+
+   vRespostas()+'<h3 class="sec">Alertas</h3>'+vAlertas(iss);
+}
+
+// ---------- toast ----------
+let tt;
+function toast(msg,withUndo){clearTimeout(tt);$('toast').innerHTML='<div class="toast" role="status"><span>'+esc(msg)+'</span>'+(withUndo?'<button id="tundo">Desfazer</button>':'')+'</div>';if(withUndo)$('tundo').onclick=()=>{doUndo();$('toast').innerHTML=''};tt=setTimeout(()=>$('toast').innerHTML='',withUndo?7000:3500)}
+
+// ---------- eventos ----------
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ui.church=b.dataset.c;render()});
+document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{ui.tab=b.dataset.t;render();scrollTo(0,0)});
+const shiftM=n=>{const[y,m]=ui.ym.split('-').map(Number);const d=new Date(y,m-1+n,1);ui.ym=fd(d).slice(0,7);render()};
+$('mprev').onclick=()=>shiftM(-1);$('mnext').onclick=()=>shiftM(1);
+$('main').addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t)return;
+  if(readOnly&&(t.dataset.role||t.dataset.edit||/^(a-add|a-gen|a-sug|p-add)$/.test(t.id)))return toast('Somente leitura.');
+  if(t.dataset.role&&t.dataset.ev)return pickRole(t.dataset.ev,t.dataset.role);
+  if(t.dataset.okev){const e=JSON.parse(JSON.stringify(S.events[t.dataset.okev]||null));if(!e)return;const k=t.dataset.okk;e.ok=e.ok||[];e.ok=e.ok.includes(k)?e.ok.filter(x=>x!==k):[...e.ok,k];saveE(t.dataset.okev,e);toast(e.ok.includes(k)?'Exceção permitida. O alerta não aparece mais.':'Alerta reativado.');return render()}
+  if(t.dataset.edit)return editEvent(t.dataset.edit);
+  if(t.dataset.cv){ui.cv=t.dataset.cv;return render()}
+  if(t.dataset.pev){ui.pev=t.dataset.pev;return render()}
+  if(t.dataset.padd){if(readOnly)return toast('Somente leitura.');return editItem(curEvent().id,null,t.dataset.padd)}
+  if(t.dataset.pi)return editItem(curEvent().id,+t.dataset.pi);
+  if(t.dataset.pup)return movePlan(curEvent().id,+t.dataset.pup,-1);
+  if(t.dataset.pdn)return movePlan(curEvent().id,+t.dataset.pdn,1);
+  if(t.dataset.song)return editSong(t.dataset.song);
+  if('sf' in t.dataset){ui.sf=t.dataset.sf;return render()}
+  if(t.dataset.roleEd)return editRole(t.dataset.roleEd);
+  if(t.dataset.tmdel){if(ui.tmdel!==t.dataset.tmdel){ui.tmdel=t.dataset.tmdel;return render()}write('teams',t.dataset.tmdel,null);ui.tmdel='';toast('Time apagado.');return render()}
+  if(t.dataset.person)return editPerson(t.dataset.person);
+  if('rf' in t.dataset){ui.roleF=t.dataset.rf;return render()}
+  ({'song-add':()=>editSong(null),'role-add':()=>editRole(null),'pl-copy':()=>{const ev=curEvent();if(!ev)return;const t=planText(ev);navigator.clipboard.writeText(t).then(()=>toast('Cronograma copiado.'),()=>{shell('Cronograma','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},'pl-tpl':()=>{const ev=curEvent();if(!ev)return;const e=JSON.parse(JSON.stringify(S.events[ev.id]));e.plan=TPL.map(([sec,t,title,min])=>({id:uid('i'),sec,t,title,det:'',min:min||'',resp:'',song:''}));saveE(ev.id,e);render();toast('Modelo aplicado. Edite à vontade.')},'a-add':()=>editEvent(null),'a-gen':genMonth,'a-sug':suggest,'a-img':exportDialog,'a-txt':waText,'p-add':()=>editPerson(null),
+    'cfg-save':()=>{const c=JSON.parse(JSON.stringify(cfg()));for(const k of['DR','GP']){c.reminders[k]=$('rem-'+k).value.split('\n').map(s=>s.trim()).filter(Boolean);c.culto[k]=$('ct-'+k).value.trim();c.estudoDia[k]=+$('ed-'+k).value;c.estudoHora[k]=$('eh-'+k).value.trim()}c.limite=Math.max(1,+$('lim').value||4);c.backsF={DR:$('bf-DR').checked,GP:$('bf-GP').checked};c.joinInst={DR:$('ji-DR').checked,GP:$('ji-GP').checked};saveCfg(c);toast('Ajustes salvos.');render()},
+    'g-out2':()=>firebase.auth().signOut().then(()=>location.reload()),
+    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+    'bk-imp':()=>importSheet(),
+  }[t.id]||(()=>{}))();
+});
+$('main').addEventListener('input',ev=>{const id=ev.target.id;if(id==='pq'||id==='sq'){if(id==='pq')ui.q=ev.target.value;else ui.sq=ev.target.value;const pos=ev.target.selectionStart;render(true);const n=$(id);n.focus();n.setSelectionRange(pos,pos)}});
+$('sheet').addEventListener('click',ev=>{if(ev.target.id==='sbg'||ev.target.closest('#sx'))closeSheet()});
+addEventListener('keydown',ev=>{if(ev.key==='Escape'&&$('sheet').innerHTML)closeSheet()});
+
+// ---------- versão web (Firebase) ----------
+S.links={};S.resp={};S.pub={};
+const ADMINS=(window.ESC_CFG?.admins||[]).map(s=>s.toLowerCase());
+const APP_URL=()=>location.origin+location.pathname;
+let fbUser=null,pubReady=false,linksReady=false;
+const linkOf=pid=>S.links[pid]?.t?APP_URL()+'#v='+S.links[pid].t:'';
+const newTok=()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+function respOf(pid,evId){const t=S.links[pid]?.t;return t?S.resp[t]?.a?.[evId]||null:null}
+function respMark(pid,evId){const r=respOf(pid,evId);if(!r||!r.s)return '';return r.s==='ok'?'<i class="rk ok" title="Confirmou">✓</i>':'<i class="rk tr" title="Pediu troca">⇄</i>'}
+
+function fbInit(){
+  if(!window.firebase||!window.ESC_CFG?.firebase?.apiKey){$('main').innerHTML='<div class="empty"><b>App ainda não configurado</b>Falta a configuração do Firebase.</div>';return null}
+  if(!firebase.apps.length)firebase.initializeApp(ESC_CFG.firebase);
+  const fs=firebase.firestore();
+  if(ESC_CFG.emulator){fs.useEmulator('127.0.0.1',8080);firebase.auth().useEmulator('http://127.0.0.1:9099',{disableWarnings:true})}
+  return fs;
+}
+
+function bootAdmin(){
+  const fs=fbInit();if(!fs)return;
+  firebase.auth().onAuthStateChanged(u=>{
+    fbUser=u;
+    if(!u)return showLogin();
+    const em=(u.email||'').toLowerCase();
+    if(!ADMINS.includes(em))return showLogin('A conta '+em+' não é administradora destas escalas. Se você é voluntário, use o link pessoal que recebeu pelo WhatsApp.');
+    startDb(fs);
+  });
+}
+function showLogin(msg){
+  mode='login';
+  document.body.classList.add('nologin');
+  $('main').innerHTML='<div class="login"><h2>Área da coordenação</h2><p>Entre com a conta Google de administrador para montar e editar as escalas.</p>'+(msg?'<p class="warn">'+esc(msg)+'</p>':'')+'<button class="btn pri" id="g-in">Entrar com Google</button>'+(fbUser?'<button class="btn" id="g-out">Sair desta conta</button>':'')+'<p class="note">Voluntários não precisam entrar aqui: cada um recebe um link pessoal com a própria escala.</p></div>';
+  $('g-in').onclick=async()=>{const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await firebase.auth().signInWithPopup(p)}catch(e){if(/popup/.test(e?.code||''))firebase.auth().signInWithRedirect(p);else toast('Não consegui entrar: '+(e?.code||'erro'))}};
+  if($('g-out'))$('g-out').onclick=()=>firebase.auth().signOut();
+}
+function startDb(fs){
+  if(db)return;
+  db=fs;mode='loading';document.body.classList.remove('nologin');
+  $('main').innerHTML='<div class="empty"><b>Carregando escalas…</b>Conectando ao banco de dados.</div>';
+  const t=setTimeout(()=>{if(mode==='loading')$('main').innerHTML='<div class="empty"><b>Ainda conectando…</b>Verifique a internet. Os dados aparecem assim que o banco responder.</div>'},10000);
+  const err=e=>{clearTimeout(t);if(e?.code==='permission-denied')$('main').innerHTML='<div class="empty"><b>Sem permissão</b>As regras de segurança do Firebase ainda não liberam esta conta. Confira o passo das regras.</div>';else toast('Conexão com o banco interrompida.')};
+  const done=k=>{loaded[k]=1;if(loaded.people&&loaded.events&&loaded.cfg){clearTimeout(t);if(mode==='loading')mode='db';render();schedPub()}else if(mode==='loading'&&loaded.people&&loaded.events)render()};
+  const coll=k=>db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;if(!s.metadata.fromCache)done(k);else render();schedPub()},err);
+  coll('people');coll('events');
+  for(const k of['teams','songs','contacts','resp'])db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;render()},()=>{});
+  db.collection('links').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.links=o;if(!s.metadata.fromCache)linksReady=true;schedPub()},()=>{});
+  db.collection('pub').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=JSON.stringify(d.data().items||[])+'|'+(d.data().name||'')+'|'+JSON.stringify(d.data().info||{});S.pub=o;if(!s.metadata.fromCache)pubReady=true;schedPub()},()=>{});
+  db.doc('config/main').onSnapshot(s=>{S.cfg=s.exists?Object.assign({},s.data()):null;if(!s.metadata.fromCache)done('cfg');schedPub()},()=>done('cfg'));
+}
+
+// página pública de cada voluntário: só a escala dele, sem telefones
+function pubFor(pid){
+  const P=S.people[pid];if(!P)return null;
+  const from=fd(new Date(today.getFullYear(),today.getMonth(),1));
+  const evs=Object.entries(S.events).map(([id,e])=>({id,...e})).filter(e=>e.date>=from&&Object.values(e.a||{}).some(v=>v.includes(pid))).sort((a,b)=>a.date.localeCompare(b.date));
+  const info={},inf=cfg().roleInfo||{};
+  const items=evs.map(e=>{
+    const rk=evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid));
+    for(const k of rk){const i=inf[k];if(i&&(i.desc||(i.check||[]).length))info[k]={l:R[k]?.l||k,desc:i.desc||'',check:i.check||[]}}
+    return {id:e.id,date:e.date,church:e.church,title:evTitle(e),sub:evSub(e),time:e.time||'',obs:e.obs||'',tag:e.tag||'',type:e.type,rk,roles:rk.map(k=>roleLabel(e,k)),
+      team:evRoles(e).filter(k=>(e.a?.[k]||[]).length).map(k=>({l:roleLabel(e,k),n:(e.a[k]||[]).map(p=>pname(p,k))}))};
+  });
+  return {name:P.name,first:(P.name||'').replace(/^(Pr|Presb)\.\s*/,'').split(' ')[0],items,info};
+}
+let pubT=null,pubBusy=false;
+function schedPub(){clearTimeout(pubT);pubT=setTimeout(syncPub,1500)}
+async function syncPub(){
+  if(mode!=='db'||!pubReady||!linksReady||pubBusy||!db)return;
+  pubBusy=true;
+  try{
+    let b=db.batch(),n=0;
+    const flush=async()=>{if(n){await b.commit();b=db.batch();n=0}};
+    for(const pid of Object.keys(S.people)){
+      let t=S.links[pid]?.t;
+      if(!t){t=newTok();S.links[pid]={t};b.set(db.doc('links/'+pid),{t});n++}
+      const p=pubFor(pid);const key=JSON.stringify(p.items)+'|'+p.name+'|'+JSON.stringify(p.info);
+      if(S.pub[t]!==key){b.set(db.doc('pub/'+t),{...p,upd:Date.now()});S.pub[t]=key;n++}
+      if(n>=400)await flush();
+    }
+    // links de pessoas apagadas
+    const live=new Set(Object.values(S.links).map(x=>x.t));
+    for(const[pid,l]of Object.entries(S.links))if(!S.people[pid]){b.delete(db.doc('links/'+pid));b.delete(db.doc('pub/'+l.t));live.delete(l.t);n+=2}
+    for(const t of Object.keys(S.pub))if(!live.has(t)){b.delete(db.doc('pub/'+t));n++}
+    await flush();
+  }catch(e){console.warn('pub',e)}
+  pubBusy=false;
+}
+function resetLink(pid){
+  const old=S.links[pid]?.t;const t=newTok();S.links[pid]={t};
+  const b=db.batch();b.set(db.doc('links/'+pid),{t});if(old){b.delete(db.doc('pub/'+old));b.delete(db.doc('resp/'+old))}
+  b.commit().then(()=>{schedPub();toast('Novo link criado. O link antigo deixou de funcionar.')},()=>toast('Não consegui criar o link.'));
+}
+function linkBlock(pid){
+  const l=linkOf(pid);
+  if(!l)return '<label class="f">Link pessoal</label><p class="note">O link é criado em alguns segundos.</p>';
+  return '<label class="f">Link pessoal</label><p class="note">Por este link a pessoa vê só a própria escala, confirma ou pede troca, sem criar conta.</p><div class="linkbox">'+esc(l)+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="lk-copy">Copiar link</button><button class="btn" id="lk-new">Gerar novo link</button></div>';
+}
+function bindLink(pid){
+  if($('lk-copy'))$('lk-copy').onclick=()=>navigator.clipboard.writeText(linkOf(pid)).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'));
+  if($('lk-new'))$('lk-new').onclick=()=>{if($('lk-new').dataset.c){resetLink(pid);closeSheet();return}$('lk-new').dataset.c=1;$('lk-new').textContent='Toque de novo para confirmar'};
+}
+
+// respostas no painel
+function vRespostas(){
+  const ym=ui.ym,rows=[];
+  for(const[pid,l]of Object.entries(S.links)){const a=S.resp[l.t]?.a||{};for(const[eid,r]of Object.entries(a)){const e=S.events[eid];if(!e||!r?.s||!e.date.startsWith(ym))continue;if(ui.church!=='ALL'&&e.church!==ui.church)continue;if(!Object.values(e.a||{}).some(v=>v.includes(pid)))continue;rows.push({pid,eid,e,r})}}
+  const tr=rows.filter(x=>x.r.s==='troca').sort((a,b)=>a.e.date.localeCompare(b.e.date)),ok=rows.filter(x=>x.r.s==='ok');
+  let tot=0;for(const e of monthEvents(ym,ui.church))for(const v of Object.values(e.a||{}))tot+=v.length;
+  return '<h3 class="sec">Respostas dos voluntários</h3><p class="note">'+ok.length+' confirmação(ões) de '+tot+' escala(s) no mês. ✓ confirmou · ⇄ pediu troca.</p>'+
+    (tr.length?tr.map(x=>'<div class="al o"><button class="alb" data-edit="'+x.eid+'"><b>'+esc(pname(x.pid))+' pediu troca</b><span>'+dd(x.e.date)+'/'+mm(x.e.date)+' · '+x.e.church+' · '+esc(evTitle(x.e))+(x.r.m?' · “'+esc(x.r.m)+'”':'')+'</span></button></div>').join(''):'<p class="note">Nenhum pedido de troca neste mês.</p>');
+}
+
+// ---------- página do voluntário ----------
+function bootVol(tok){
+  document.body.classList.add('vol');
+  const fs=fbInit();if(!fs)return;
+  $('main').innerHTML='<div class="empty"><b>Carregando sua escala…</b></div>';
+  let P=null,A={};
+  const draw=()=>{
+    if(!P){$('main').innerHTML='<div class="empty"><b>Link inválido ou desatualizado</b>Peça um novo link para a coordenação das escalas.</div>';return}
+    const t0=fd(today),up=P.items.filter(x=>x.date>=t0),past=P.items.filter(x=>x.date<t0);
+    const card=(x,old)=>{const r=A[x.id]||{};const d=pd(x.date);
+      return '<article class="ev vc'+(old?' old':'')+'"><div class="eh '+esc(x.type)+'"><span class="dt">'+dd(x.date)+'<small>/'+mm(x.date)+'</small></span><span class="et"><b>'+esc(x.title)+'</b><span>'+esc(WD[d.getDay()]+' · '+(CH[x.church]||x.church)+(x.time?' · '+x.time:''))+'</span></span>'+(x.tag?'<span class="tag">'+esc(x.tag)+'</span>':'')+'</div>'+
+      '<div class="vb"><div class="you">Você: <b>'+esc(x.roles.join(', '))+'</b></div>'+(x.obs?'<div class="note">'+esc(x.obs)+'</div>':'')+
+      (old?'':'<div class="st">'+(r.s==='ok'?'<span class="pill ok">✓ Presença confirmada</span>':r.s==='troca'?'<span class="pill tr">⇄ Troca pedida'+(r.m?': '+esc(r.m):'')+'</span>':'<span class="pill">Aguardando sua resposta</span>')+'</div>'+
+       '<div class="foot"><button class="btn pri" data-ok="'+esc(x.id)+'"'+(r.s==='ok'?' disabled':'')+'>Confirmar presença</button><button class="btn" data-tr="'+esc(x.id)+'">'+(r.s==='troca'?'Editar pedido':'Preciso de troca')+'</button></div><div id="tf-'+esc(x.id)+'"></div>')+
+      '<details class="ri"><summary>Equipe do dia</summary>'+x.team.map(t=>'<div class="tm"><span>'+esc(t.l)+'</span><b>'+esc(t.n.join(' · '))+'</b></div>').join('')+'</details>'+
+      x.rk.filter(k=>P.info?.[k]).map(k=>'<details class="ri"><summary>O que faz: '+esc(P.info[k].l)+'</summary>'+(P.info[k].desc?'<p>'+esc(P.info[k].desc)+'</p>':'')+(P.info[k].check.length?'<ul>'+P.info[k].check.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul>':'')+'</details>').join('')+
+      '</div></article>'};
+    $('main').innerHTML='<div class="vh"><h1>Olá, '+esc(P.first||P.name)+'!</h1><p>'+(up.length?'Estas são as suas próximas escalas. Confirme cada uma ou peça troca com antecedência.':'Você não tem escalas futuras no momento.')+'</p></div>'+
+      (up.length?'<div class="grid">'+up.map(x=>card(x)).join('')+'</div>':'')+
+      (past.length?'<h3 class="sec">Já passaram</h3><div class="grid">'+past.map(x=>card(x,1)).join('')+'</div>':'')+
+      '<div class="lgpd"><b>Privacidade</b><p>A VI IPR Londrina usa seu nome, telefone e suas escalas somente para organizar o serviço voluntário. Seu telefone fica visível só para a coordenação e não é compartilhado com ninguém. Para corrigir ou apagar seus dados, fale com a coordenação das escalas.</p><p>Este link é pessoal. Não encaminhe para outras pessoas.</p></div>';
+  };
+  const save=(id,s,m)=>{const a=Object.assign({},A,{[id]:{s,m:m||'',at:Date.now()}});A=a;draw();fs.doc('resp/'+tok).set({a,at:Date.now()}).then(()=>toast(s==='ok'?'Presença confirmada. Obrigado!':'Pedido de troca enviado para a coordenação.'),()=>toast('Não consegui enviar. Verifique a internet e tente de novo.'))};
+  $('main').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
+    if(b.dataset.ok)return save(b.dataset.ok,'ok');
+    if(b.dataset.tr){const id=b.dataset.tr,box=$('tf-'+id);if(box.innerHTML){box.innerHTML='';return}box.innerHTML='<label class="f" for="tm-'+esc(id)+'">Motivo ou sugestão de quem pode trocar (opcional)</label><textarea class="i" id="tm-'+esc(id)+'" maxlength="300">'+esc(A[id]?.m||'')+'</textarea><div class="foot"><button class="btn pri" data-trs="'+esc(id)+'">Enviar pedido de troca</button></div>';return}
+    if(b.dataset.trs){const id=b.dataset.trs;return save(id,'troca',($('tm-'+id)?.value||'').trim().slice(0,300))}
+  });
+  const tm=setTimeout(()=>{if(!P)$('main').innerHTML='<div class="empty"><b>Ainda carregando…</b>Verifique a internet.</div>'},10000);
+  fs.doc('pub/'+tok).onSnapshot(s=>{clearTimeout(tm);P=s.exists?s.data():null;draw()},()=>{clearTimeout(tm);P=null;draw()});
+  fs.doc('resp/'+tok).get().then(s=>{if(s.exists){A=Object.assign({},s.data().a||{});if(P)draw()}},()=>{});
+}
+
+function importSheet(){
+  shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
+  $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
+  $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
+    $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+      if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
+}
+const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
+if(vt)bootVol(vt);else{render();bootAdmin()}
+}
