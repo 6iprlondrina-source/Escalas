@@ -137,7 +137,7 @@ function render(force){
   if(mode==='login')return;
   if(mode==='loading'&&!Object.keys(S.events).length&&!Object.keys(S.people).length)return;
   if(ui.tab==='alertas')ui.tab='painel';
-  const v={escala:vEscala,pessoas:vPessoas,culto:vCulto,painel:vPainel,ajustes:vAjustes}[ui.tab]||vEscala;
+  const v={escala:vEscala,pessoas:vPessoas,culto:vCulto,igreja:vIgreja,painel:vPainel,ajustes:vAjustes}[ui.tab]||vEscala;
   const focused=document.activeElement?.closest?.('#main');
   if(!force&&focused&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&ui.tab!=='escala')return;
   $('main').innerHTML=v(iss);
@@ -172,7 +172,7 @@ function vAlertas(all){
   return (iss.length?'<p class="note">Toque num alerta para trocar a pessoa, ou em Permitir se for de propósito.</p>'+iss.map(card).join(''):'<div class="empty"><b>Tudo certo em '+MO[+ui.ym.slice(5)-1]+'</b>Nenhum conflito de folga, igreja ou função.</div>')+
    (acc.length?'<h3 class="sec">Exceções permitidas</h3>'+acc.map(card).join(''):'');
 }
-function vAjustes(){
+function vAjustes(){['visitors','kids','docs'].forEach(subColl);
   const c=cfg();
   return '<h3 class="sec">Lembretes da imagem</h3>'+['DR','GP'].map(k=>'<label class="f" for="rem-'+k+'">'+CH[k]+' (um por linha)</label><textarea class="i" id="rem-'+k+'">'+esc((c.reminders?.[k]||[]).join('\n'))+'</textarea>').join('')+
   '<h3 class="sec">Horários padrão</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">'+
@@ -575,7 +575,7 @@ $('main').addEventListener('click',ev=>{
   ({'song-add':()=>editSong(null),'role-add':()=>editRole(null),'pl-copy':()=>{const ev=curEvent();if(!ev)return;const t=planText(ev);navigator.clipboard.writeText(t).then(()=>toast('Cronograma copiado.'),()=>{shell('Cronograma','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},'pl-tpl':()=>{const ev=curEvent();if(!ev)return;const e=JSON.parse(JSON.stringify(S.events[ev.id]));e.plan=TPL.map(([sec,t,title,min])=>({id:uid('i'),sec,t,title,det:'',min:min||'',resp:'',song:''}));saveE(ev.id,e);render();toast('Modelo aplicado. Edite à vontade.')},'a-add':()=>editEvent(null),'a-gen':genMonth,'a-sug':suggest,'a-img':exportDialog,'a-txt':waText,'p-add':()=>editPerson(null),
     'cfg-save':()=>{const c=JSON.parse(JSON.stringify(cfg()));for(const k of['DR','GP']){c.reminders[k]=$('rem-'+k).value.split('\n').map(s=>s.trim()).filter(Boolean);c.culto[k]=$('ct-'+k).value.trim();c.estudoDia[k]=+$('ed-'+k).value;c.estudoHora[k]=$('eh-'+k).value.trim()}c.limite=Math.max(1,+$('lim').value||4);c.backsF={DR:$('bf-DR').checked,GP:$('bf-GP').checked};c.joinInst={DR:$('ji-DR').checked,GP:$('ji-GP').checked};saveCfg(c);toast('Ajustes salvos.');render()},
     'g-out2':()=>firebase.auth().signOut().then(()=>location.reload()),
-    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,visitors:S.visitors,kids:S.kids,docs:S.docs,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
     'bk-imp':()=>importSheet(),
   }[t.id]||(()=>{}))();
 });
@@ -728,12 +728,155 @@ function bootVol(tok){
   fs.doc('resp/'+tok).get().then(s=>{if(s.exists){A=Object.assign({},s.data().a||{});if(P)draw()}},()=>{});
 }
 
+// ---------- aba Igreja: visitantes, crianças, estudos e documentos ----------
+S.visitors={};S.kids={};S.docs={};
+const subOn={};
+function subColl(k){if(subOn[k]||!db)return;subOn[k]=1;db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;if(ui.tab==='igreja')render()},()=>toast('Não consegui carregar '+k+'.'))}
+const VST={novo:'Novo',contato:'Contatado',voltou:'Voltou',membro:'Virou membro'};
+const chOk=c=>ui.church==='ALL'||!c||c===ui.church||c==='ALL';
+const chLabel=c=>c==='ALL'||!c?'Ambas':CH[c]||c;
+const ageOf=b=>{if(!/^\d{4}-\d\d-\d\d$/.test(b||''))return null;const d=pd(b);let a=today.getFullYear()-d.getFullYear();if(today.getMonth()<d.getMonth()||(today.getMonth()===d.getMonth()&&today.getDate()<d.getDate()))a--;return a};
+const brDate=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?dd(s)+'/'+mm(s)+'/'+s.slice(0,4):'';
+const okUrl=u=>/^https:\/\//i.test(u||'');
+const chSel=(id,v)=>'<label class="f" for="'+id+'">Igreja</label><select class="i" id="'+id+'">'+[['DR','Del Rey'],['GP','Guilherme Pires'],['ALL','Ambas']].map(([k,l])=>'<option value="'+k+'"'+((v||'DR')===k?' selected':'')+'>'+l+'</option>').join('')+'</select>';
+const defCh=()=>ui.church==='ALL'?'DR':ui.church;
+const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
+const val=id=>($(id)?.value||'').trim();
+
+function vIgreja(){
+  const cur=ui.ig||'vis';
+  subColl({vis:'visitors',kids:'kids',docs:'docs'}[cur]);
+  const sub='<div class="seg2">'+[['vis','Visitantes'],['kids','Crianças'],['docs','Estudos e docs']].map(([k,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>';
+  return sub+({vis:vVisitantes,kids:vKids,docs:vDocs}[cur])();
+}
+
+// visitantes
+function vVisitantes(){
+  const q=norm(ui.vq||''),f=ui.vf||'';
+  const all=Object.entries(S.visitors).map(([id,v])=>({id,...v})).filter(v=>chOk(v.church));
+  const list=all.filter(v=>(!q||norm(v.name).includes(q))&&(!f||(v.status||'novo')===f)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const cnt=k=>all.filter(v=>(v.status||'novo')===k).length;
+  return '<div class="actions"><button class="btn pri" id="vis-add">+ Visitante</button></div><input class="i" id="vq" placeholder="Buscar visitante" value="'+esc(ui.vq||'')+'">'+
+   '<div class="chips hs" style="margin:10px 0 14px"><button class="chip" data-vf="" aria-pressed="'+!f+'">Todos ('+all.length+')</button>'+Object.entries(VST).map(([k,l])=>'<button class="chip" data-vf="'+k+'" aria-pressed="'+(f===k)+'">'+l+' ('+cnt(k)+')</button>').join('')+'</div>'+
+   (list.length?list.map(v=>'<button class="prow" data-vis="'+v.id+'"><span class="pn">'+esc(v.name)+'<small>'+esc([brDate(v.date)&&'Visitou em '+brDate(v.date),chLabel(v.church),v.invited&&'convidado por '+v.invited].filter(Boolean).join(' · '))+'</small></span><span class="fl '+({novo:'o',contato:'y',voltou:'g',membro:'g'}[v.status||'novo'])+'">'+VST[v.status||'novo']+'</span></button>').join('')
+   :'<div class="empty"><b>Nenhum visitante'+(f||q?' encontrado':' cadastrado')+'</b>Toque em + Visitante para cadastrar quem visitou a igreja.</div>');
+}
+function welcomeLink(v){const n=waNum(v.phone);if(!n)return '';const t='Olá, '+(v.name||'').split(' ')[0]+'! Foi uma alegria ter você conosco na VI IPR Londrina'+(v.church&&v.church!=='ALL'?' ('+CH[v.church]+')':'')+'. Volte sempre! Se precisar de oração ou quiser conhecer mais, conte com a gente.';return 'https://wa.me/'+n+'?text='+encodeURIComponent(t)}
+function editVisitor(id){
+  const v=id?JSON.parse(JSON.stringify(S.visitors[id])):{name:'',phone:'',church:defCh(),date:fd(today),invited:'',obs:'',status:'novo',log:[]};
+  v.log=v.log||[];let confirmDel=false;
+  const draw=()=>{
+    shell(id?v.name:'Novo visitante','Visitantes',
+     fld('v-n','Nome',v.name)+fld('v-p','WhatsApp',v.phone,' inputmode="tel" placeholder="(43) 90000-0000"')+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('v-c',v.church)+'</div><div>'+fld('v-d','Data da visita',v.date,' type="date"')+'</div></div>'+
+     fld('v-i','Quem convidou (opcional)',v.invited)+
+     '<label class="f">Situação</label><div class="chips">'+Object.entries(VST).map(([k,l])=>'<button class="chip" data-vs="'+k+'" aria-pressed="'+((v.status||'novo')===k)+'">'+l+'</button>').join('')+'</div>'+
+     (welcomeLink(v)?'<a class="btn wa" style="margin-top:12px" target="_blank" rel="noopener" href="'+esc(welcomeLink(v))+'">Enviar boas-vindas no WhatsApp</a>':'')+
+     '<label class="f" for="v-o">Observações (pedidos de oração, família, interesses)</label><textarea class="i" id="v-o">'+esc(v.obs)+'</textarea>'+
+     '<label class="f" for="v-l">Acompanhamento</label><div style="display:flex;gap:8px"><input class="i" id="v-l" placeholder="Ex.: liguei, vai voltar domingo" style="flex:1"><button class="btn" id="v-la">Anotar</button></div>'+
+     v.log.slice().reverse().map(x=>'<div class="note">'+esc(brDate(x.d))+' · '+esc(x.t)+'</div>').join('')+
+     '<p class="note">Os dados do visitante ficam visíveis só para a coordenação e servem apenas para o acolhimento.</p>'+
+     '<div class="foot">'+(id?'<button class="btn dan" id="v-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="v-ok">Salvar</button></div>');
+    const grab=()=>{v.name=val('v-n');v.phone=val('v-p');v.church=val('v-c');v.date=val('v-d');v.invited=val('v-i');v.obs=val('v-o')};
+    $('sheet').querySelectorAll('[data-vs]').forEach(b=>b.onclick=()=>{grab();v.status=b.dataset.vs;draw()});
+    $('v-la').onclick=()=>{const t=val('v-l');grab();if(t){v.log.push({d:fd(new Date()),t});if(v.status==='novo')v.status='contato'}draw()};
+    $('v-ok').onclick=()=>{grab();if(!v.name)return toast('Digite o nome.');write('visitors',id||uid('v'),v);closeSheet();render();toast('Visitante salvo.')};
+    if($('v-del'))$('v-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('visitors',id,null);closeSheet();render();toast('Visitante apagado.')};
+  };
+  openSheet=null;draw();
+}
+
+// crianças
+function kidGroup(a){if(a==null)return 'Sem data de nascimento';if(a<=5)return 'Kids pequenos (0 a 5 anos)';if(a<=8)return 'Kids (6 a 8 anos)';if(a<=12)return 'Juniores (9 a 12 anos)';return 'Adolescentes (13+)'}
+function vKids(){
+  const q=norm(ui.kq||'');
+  const all=Object.entries(S.kids).map(([id,k])=>({id,...k,age:ageOf(k.birth)})).filter(k=>chOk(k.church));
+  const list=all.filter(k=>!q||norm(k.name+' '+(k.guardians||'')).includes(q)).sort((a,b)=>norm(a.name).localeCompare(norm(b.name)));
+  const m=ui.ym.slice(5),bday=all.filter(k=>(k.birth||'').slice(5,7)===m).sort((a,b)=>(a.birth||'').slice(8).localeCompare((b.birth||'').slice(8)));
+  const groups={};for(const k of list)(groups[kidGroup(k.age)]=groups[kidGroup(k.age)]||[]).push(k);
+  const order=['Kids pequenos (0 a 5 anos)','Kids (6 a 8 anos)','Juniores (9 a 12 anos)','Adolescentes (13+)','Sem data de nascimento'];
+  return '<div class="actions"><button class="btn pri" id="kid-add">+ Criança</button></div><input class="i" id="kq" placeholder="Buscar criança ou responsável" value="'+esc(ui.kq||'')+'">'+
+   (bday.length?'<h3 class="sec">Aniversariantes de '+MO[+m-1]+'</h3><div class="chips">'+bday.map(k=>'<button class="chip" data-kid="'+k.id+'">🎂 '+dd(k.birth)+'/'+mm(k.birth)+' · '+esc(k.name.split(' ')[0])+' faz '+(+ui.ym.slice(0,4)-+k.birth.slice(0,4))+'</button>').join('')+'</div>':'')+
+   (list.length?order.filter(g=>groups[g]).map(g=>'<h3 class="sec">'+g+' ('+groups[g].length+')</h3>'+groups[g].map(k=>'<button class="prow" data-kid="'+k.id+'"><span class="pn">'+esc(k.name)+'<small>'+esc([k.age!=null&&k.age+' anos',k.guardians&&'Resp.: '+k.guardians,ui.church==='ALL'&&chLabel(k.church)].filter(Boolean).join(' · '))+'</small></span>'+(k.allergy?'<span class="fl r">Alergia</span>':'')+(!k.consent?'<span class="fl o">Sem autorização</span>':'')+'</button>').join('')).join('')
+   :'<div class="empty"><b>Nenhuma criança '+(q?'encontrada':'cadastrada')+'</b>Toque em + Criança para cadastrar.</div>');
+}
+function editKid(id){
+  const k=id?JSON.parse(JSON.stringify(S.kids[id])):{name:'',birth:'',church:defCh(),guardians:'',phone:'',allergy:'',pickup:'',obs:'',consent:false};
+  let confirmDel=false;
+  const draw=()=>{
+    const a=ageOf(k.birth);
+    shell(id?k.name:'Nova criança',a!=null?a+' anos · '+kidGroup(a):'Crianças',
+     fld('k-n','Nome da criança',k.name)+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('k-b','Nascimento',k.birth,' type="date"')+'</div><div>'+chSel('k-c',k.church)+'</div></div>'+
+     fld('k-g','Responsáveis',k.guardians,' placeholder="Mãe, pai ou responsável"')+fld('k-p','WhatsApp do responsável',k.phone,' inputmode="tel" placeholder="(43) 90000-0000"')+
+     (waNum(k.phone)?'<a class="btn wa" style="margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/'+waNum(k.phone)+'">Falar com o responsável</a>':'')+
+     '<label class="f" for="k-a">Alergias, restrições ou cuidados</label><textarea class="i" id="k-a" style="min-height:70px" placeholder="Ex.: alergia a amendoim">'+esc(k.allergy)+'</textarea>'+
+     fld('k-u','Quem pode buscar a criança',k.pickup,' placeholder="Nomes autorizados"')+
+     '<label class="f" for="k-o">Observações</label><input class="i" id="k-o" value="'+esc(k.obs)+'">'+
+     '<label class="ckl"><input type="checkbox" id="k-ok"'+(k.consent?' checked':'')+'> O responsável autorizou o cadastro dos dados da criança</label>'+
+     '<p class="note">LGPD: dados de crianças só podem ser guardados com autorização de um responsável e ficam visíveis só para a coordenação.</p>'+
+     '<div class="foot">'+(id?'<button class="btn dan" id="k-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="k-sv">Salvar</button></div>');
+    const grab=()=>{k.name=val('k-n');k.birth=val('k-b');k.church=val('k-c');k.guardians=val('k-g');k.phone=val('k-p');k.allergy=val('k-a');k.pickup=val('k-u');k.obs=val('k-o');k.consent=$('k-ok').checked};
+    $('k-b').onchange=()=>{grab();draw()};
+    $('k-sv').onclick=()=>{grab();if(!k.name)return toast('Digite o nome.');if(!k.consent)toast('Salvo. Lembre de pegar a autorização do responsável.');write('kids',id||uid('k'),k);closeSheet();render()};
+    if($('k-del'))$('k-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('kids',id,null);closeSheet();render();toast('Cadastro apagado.')};
+  };
+  openSheet=null;draw();
+}
+
+// estudos e documentos (links do Google Drive)
+const DK={estudo:'Estudos bíblicos',doc:'Documentos da igreja'};
+function vDocs(){
+  const q=norm(ui.dq||''),kind=ui.dk||'estudo';
+  const list=Object.entries(S.docs).map(([id,d])=>({id,...d})).filter(d=>(d.kind||'estudo')===kind&&chOk(d.church)&&(!q||norm(d.title+' '+(d.folder||'')+' '+(d.obs||'')).includes(q))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||norm(a.title).localeCompare(norm(b.title)));
+  const groups={};for(const d of list)(groups[d.folder||'Sem pasta']=groups[d.folder||'Sem pasta']||[]).push(d);
+  return '<div class="chips" style="margin-bottom:12px">'+Object.entries(DK).map(([k,l])=>'<button class="chip" data-dk="'+k+'" aria-pressed="'+(kind===k)+'">'+l+'</button>').join('')+'</div>'+
+   '<div class="actions"><button class="btn pri" id="doc-add">+ '+(kind==='estudo'?'Estudo':'Documento')+'</button></div><input class="i" id="dq" placeholder="Buscar por título, pasta ou assunto" value="'+esc(ui.dq||'')+'">'+
+   '<p class="note">Suba o arquivo no Google Drive da igreja, toque em Compartilhar e em Copiar link, depois cole o link aqui.</p>'+
+   (list.length?Object.keys(groups).sort((a,b)=>a==='Sem pasta'?1:b==='Sem pasta'?-1:a.localeCompare(b)).map(g=>'<h3 class="sec">📁 '+esc(g)+'</h3>'+groups[g].map(d=>'<div class="drow">'+(okUrl(d.url)?'<a class="dopen" href="'+esc(d.url)+'" target="_blank" rel="noopener">':'<span class="dopen">')+'<b>'+esc(d.title)+'</b><small>'+esc([brDate(d.date),ui.church==='ALL'&&chLabel(d.church),d.obs].filter(Boolean).join(' · '))+'</small>'+(okUrl(d.url)?'</a>':'</span>')+'<button class="btn sm" data-doc="'+d.id+'">Editar</button></div>').join('')).join('')
+   :'<div class="empty"><b>Nada '+(q?'encontrado':'cadastrado')+' em '+DK[kind]+'</b>Toque no botão acima para adicionar o link de um arquivo.</div>');
+}
+function editDoc(id){
+  const d=id?Object.assign({},S.docs[id]):{title:'',kind:ui.dk||'estudo',church:ui.church==='ALL'?'ALL':ui.church,folder:'',url:'',date:fd(today),obs:''};
+  const folders=[...new Set(Object.values(S.docs).map(x=>x.folder).filter(Boolean))].sort();
+  let confirmDel=false;
+  const draw=()=>{
+    shell(id?d.title:'Novo arquivo',DK[d.kind]||'',
+     fld('d-t','Título',d.title,' placeholder="Ex.: Estudo de Romanos 8"')+
+     '<label class="f" for="d-k">Tipo</label><select class="i" id="d-k">'+Object.entries(DK).map(([k,l])=>'<option value="'+k+'"'+(d.kind===k?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('d-c',d.church)+'</div><div>'+fld('d-d','Data',d.date,' type="date"')+'</div></div>'+
+     fld('d-f','Pasta',d.folder,' list="d-fl" placeholder="Ex.: Série Romanos, Atas, Estatuto"')+'<datalist id="d-fl">'+folders.map(f=>'<option value="'+esc(f)+'">').join('')+'</datalist>'+
+     fld('d-u','Link do Google Drive',d.url,' type="url" placeholder="https://drive.google.com/..."')+
+     (okUrl(d.url)?'<a class="btn" style="margin-top:8px" href="'+esc(d.url)+'" target="_blank" rel="noopener">Abrir arquivo</a>':'')+
+     fld('d-o','Descrição (opcional)',d.obs)+
+     '<p class="note">No Drive, deixe o arquivo como "Qualquer pessoa com o link" só se puder ser visto por qualquer um. Documentos internos devem ficar restritos à liderança.</p>'+
+     '<div class="foot">'+(id?'<button class="btn dan" id="d-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="d-ok">Salvar</button></div>');
+    const grab=()=>{d.title=val('d-t');d.kind=val('d-k');d.church=val('d-c');d.date=val('d-d');d.folder=val('d-f');d.url=val('d-u');d.obs=val('d-o')};
+    $('d-ok').onclick=()=>{grab();if(!d.title)return toast('Digite o título.');if(d.url&&!okUrl(d.url))return toast('O link precisa começar com https://');write('docs',id||uid('d'),d);ui.dk=d.kind;closeSheet();render();toast('Salvo.')};
+    if($('d-del'))$('d-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('docs',id,null);closeSheet();render();toast('Apagado.')};
+  };
+  openSheet=null;draw();
+}
+$('main').addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t||ui.tab!=='igreja')return;
+  if(t.dataset.ig){ui.ig=t.dataset.ig;return render()}
+  if('vf' in t.dataset){ui.vf=t.dataset.vf;return render()}
+  if(t.dataset.dk){ui.dk=t.dataset.dk;return render()}
+  if(t.dataset.vis)return editVisitor(t.dataset.vis);
+  if(t.dataset.kid)return editKid(t.dataset.kid);
+  if(t.dataset.doc)return editDoc(t.dataset.doc);
+  if(t.id==='vis-add')return editVisitor(null);
+  if(t.id==='kid-add')return editKid(null);
+  if(t.id==='doc-add')return editDoc(null);
+});
+$('main').addEventListener('input',ev=>{const id=ev.target.id;if(ui.tab!=='igreja'||!['vq','kq','dq'].includes(id))return;ui[id]=ev.target.value;const pos=ev.target.selectionStart;render(true);const n=$(id);if(n){n.focus();n.setSelectionRange(pos,pos)}});
+
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
