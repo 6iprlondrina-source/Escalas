@@ -6,15 +6,35 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in ['6iprlondrina@gmail.com'];
     }
-    // Coordenação: lê e escreve tudo (pessoas, escalas, telefones, ajustes).
+    function myAcl() {
+      return /databases/$(database)/documents/acl/$(request.auth.token.email.lower());
+    }
+    function areas(mod) {
+      return exists(myAcl()) ? get(myAcl()).data.get(mod, []) : [];
+    }
+    function can(mod, ch) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (ch in areas(mod) || (ch == 'ALL' && mod != 'fin' && areas(mod).size() > 0));
+    }
     match /{document=**} {
       allow read, write: if isAdmin();
     }
-    // Voluntário: com o link pessoal, lê só a própria página de escala.
+    match /acl/{email} {
+      allow get: if request.auth != null && request.auth.token.email.lower() == email;
+    }
+    // Responsáveis: só as áreas e igrejas liberadas pelo admin.
+    match /{area}/{id} {
+      allow read, delete: if area in ['visitors', 'kids', 'docs', 'fin']
+        && can(area, resource.data.church);
+      allow create: if area in ['visitors', 'kids', 'docs', 'fin']
+        && can(area, request.resource.data.church);
+      allow update: if area in ['visitors', 'kids', 'docs', 'fin']
+        && can(area, resource.data.church) && can(area, request.resource.data.church);
+    }
     match /pub/{token} {
       allow get: if token.size() >= 20;
     }
-    // Voluntário: confirma presença ou pede troca na própria escala.
     match /resp/{token} {
       allow get: if token.size() >= 20;
       allow create, update: if token.size() >= 20

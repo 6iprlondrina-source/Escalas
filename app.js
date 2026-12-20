@@ -172,7 +172,7 @@ function vAlertas(all){
   return (iss.length?'<p class="note">Toque num alerta para trocar a pessoa, ou em Permitir se for de propósito.</p>'+iss.map(card).join(''):'<div class="empty"><b>Tudo certo em '+MO[+ui.ym.slice(5)-1]+'</b>Nenhum conflito de folga, igreja ou função.</div>')+
    (acc.length?'<h3 class="sec">Exceções permitidas</h3>'+acc.map(card).join(''):'');
 }
-function vAjustes(){['visitors','kids','docs'].forEach(subColl);
+function vAjustes(){['visitors','kids','docs'].forEach(subColl);subFin();
   const c=cfg();
   return '<h3 class="sec">Lembretes da imagem</h3>'+['DR','GP'].map(k=>'<label class="f" for="rem-'+k+'">'+CH[k]+' (um por linha)</label><textarea class="i" id="rem-'+k+'">'+esc((c.reminders?.[k]||[]).join('\n'))+'</textarea>').join('')+
   '<h3 class="sec">Horários padrão</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">'+
@@ -181,7 +181,7 @@ function vAjustes(){['visitors','kids','docs'].forEach(subColl);
   '<h3 class="sec">Regras por igreja</h3>'+['DR','GP'].map(k=>'<label class="ckl"><input type="checkbox" id="bf-'+k+'"'+(backsF(k)?' checked':'')+'> '+CH[k]+': backs só mulheres</label><label class="ckl"><input type="checkbox" id="ji-'+k+'"'+(joinInst(k)?' checked':'')+'> '+CH[k]+': juntar instrumentos numa linha na imagem</label>').join('')+
   '<div class="foot"><button class="btn pri" id="cfg-save">Salvar ajustes</button></div>'+
   vFuncoes()+vTimes()+
-  '<h3 class="sec">Backup</h3><p class="note">Copie todos os dados (pessoas, eventos, times, músicas, telefones e ajustes) para guardar uma cópia, ou importe um backup.</p><div class="foot"><button class="btn" id="bk-copy">Copiar backup</button><button class="btn" id="bk-imp">Importar backup</button></div>'+
+  vAcl()+'<h3 class="sec">Backup</h3><p class="note">Copie todos os dados (pessoas, eventos, times, músicas, telefones e ajustes) para guardar uma cópia, ou importe um backup.</p><div class="foot"><button class="btn" id="bk-copy">Copiar backup</button><button class="btn" id="bk-imp">Importar backup</button></div>'+
   '<h3 class="sec">Conta</h3><p class="note">Conectado como '+esc(fbUser?.email||'')+'. Os dados ficam salvos na nuvem (Firebase) e aparecem em qualquer aparelho em que você entrar com esta conta.</p><div class="foot"><button class="btn" id="g-out2">Sair</button></div>';
 }
 
@@ -575,7 +575,7 @@ $('main').addEventListener('click',ev=>{
   ({'song-add':()=>editSong(null),'role-add':()=>editRole(null),'pl-copy':()=>{const ev=curEvent();if(!ev)return;const t=planText(ev);navigator.clipboard.writeText(t).then(()=>toast('Cronograma copiado.'),()=>{shell('Cronograma','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},'pl-tpl':()=>{const ev=curEvent();if(!ev)return;const e=JSON.parse(JSON.stringify(S.events[ev.id]));e.plan=TPL.map(([sec,t,title,min])=>({id:uid('i'),sec,t,title,det:'',min:min||'',resp:'',song:''}));saveE(ev.id,e);render();toast('Modelo aplicado. Edite à vontade.')},'a-add':()=>editEvent(null),'a-gen':genMonth,'a-sug':suggest,'a-img':exportDialog,'a-txt':waText,'p-add':()=>editPerson(null),
     'cfg-save':()=>{const c=JSON.parse(JSON.stringify(cfg()));for(const k of['DR','GP']){c.reminders[k]=$('rem-'+k).value.split('\n').map(s=>s.trim()).filter(Boolean);c.culto[k]=$('ct-'+k).value.trim();c.estudoDia[k]=+$('ed-'+k).value;c.estudoHora[k]=$('eh-'+k).value.trim()}c.limite=Math.max(1,+$('lim').value||4);c.backsF={DR:$('bf-DR').checked,GP:$('bf-GP').checked};c.joinInst={DR:$('ji-DR').checked,GP:$('ji-GP').checked};saveCfg(c);toast('Ajustes salvos.');render()},
     'g-out2':()=>firebase.auth().signOut().then(()=>location.reload()),
-    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,visitors:S.visitors,kids:S.kids,docs:S.docs,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,visitors:S.visitors,kids:S.kids,docs:S.docs,fin:S.fin,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
     'bk-imp':()=>importSheet(),
   }[t.id]||(()=>{}))();
 });
@@ -607,8 +607,9 @@ function bootAdmin(){
     fbUser=u;
     if(!u)return showLogin();
     const em=(u.email||'').toLowerCase();
-    if(!ADMINS.includes(em))return showLogin('A conta '+em+' não é administradora destas escalas. Se você é voluntário, use o link pessoal que recebeu pelo WhatsApp.');
-    startDb(fs);
+    if(ADMINS.includes(em))return startDb(fs);
+    const deny=()=>showLogin('A conta '+em+' não tem acesso a esta área. Se você é voluntário, use o link pessoal que recebeu pelo WhatsApp.');
+    fs.doc('acl/'+em).get().then(d=>{if(!d.exists)return deny();const a=d.data(),o={name:a.name||''};let any=false;for(const k of['visitors','kids','docs','fin']){o[k]=(Array.isArray(a[k])?a[k]:[]).filter(c=>c==='DR'||c==='GP');if(o[k].length)any=true}any?startLim(fs,o):deny()},deny);
   });
 }
 function showLogin(msg){
@@ -731,25 +732,35 @@ function bootVol(tok){
 // ---------- aba Igreja: visitantes, crianças, estudos e documentos ----------
 S.visitors={};S.kids={};S.docs={};
 const subOn={};
-function subColl(k){if(subOn[k]||!db)return;subOn[k]=1;db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;if(ui.tab==='igreja')render()},()=>toast('Não consegui carregar '+k+'.'))}
+function subColl(k){if(subOn[k]||!db)return;subOn[k]=1;
+  const err=()=>toast('Não consegui carregar os dados.');
+  if(!lim){db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;if(ui.tab==='igreja')render()},err);return}
+  const chs=[...(lim[k]||[]),...((lim[k]||[]).length&&k!=='fin'?['ALL']:[])];
+  for(const ch of chs)db.collection(k).where('church','==',ch).onSnapshot(s=>{for(const id of Object.keys(S[k]))if(S[k][id].church===ch)delete S[k][id];for(const d of s.docs)S[k][d.id]=Object.assign({},d.data());if(ui.tab==='igreja')render()},err);
+}
 const VST={novo:'Novo',contato:'Contatado',voltou:'Voltou',membro:'Virou membro'};
 const chOk=c=>ui.church==='ALL'||!c||c===ui.church||c==='ALL';
 const chLabel=c=>c==='ALL'||!c?'Ambas':CH[c]||c;
 const ageOf=b=>{if(!/^\d{4}-\d\d-\d\d$/.test(b||''))return null;const d=pd(b);let a=today.getFullYear()-d.getFullYear();if(today.getMonth()<d.getMonth()||(today.getMonth()===d.getMonth()&&today.getDate()<d.getDate()))a--;return a};
 const brDate=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?dd(s)+'/'+mm(s)+'/'+s.slice(0,4):'';
 const okUrl=u=>/^https:\/\//i.test(u||'');
-const chSel=(id,v)=>'<label class="f" for="'+id+'">Igreja</label><select class="i" id="'+id+'">'+[['DR','Del Rey'],['GP','Guilherme Pires'],['ALL','Ambas']].map(([k,l])=>'<option value="'+k+'"'+((v||'DR')===k?' selected':'')+'>'+l+'</option>').join('')+'</select>';
-const defCh=()=>ui.church==='ALL'?'DR':ui.church;
+const chSel=(id,v,mod)=>'<label class="f" for="'+id+'">Igreja</label><select class="i" id="'+id+'">'+[['DR','Del Rey'],['GP','Guilherme Pires'],['ALL','Ambas']].filter(([k])=>!lim||!mod||(k==='ALL'?modCh(mod).length===2:modCh(mod).includes(k))).map(([k,l])=>'<option value="'+k+'"'+((v||'DR')===k?' selected':'')+'>'+l+'</option>').join('')+'</select>';
+const defCh=(m)=>{const c=ui.church==='ALL'?'DR':ui.church;return lim&&m&&!modCh(m).includes(c)?modCh(m)[0]:c};
 const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
 const val=id=>($(id)?.value||'').trim();
 
+const MODS=[['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos'],['fin','fin','Financeiro']];
+const modOk=c=>!lim||(lim[c]||[]).length>0;
 function vIgreja(){
-  const cur=ui.ig||'vis';
-  subColl({vis:'visitors',kids:'kids',docs:'docs'}[cur]);
-  const sub='<div class="seg2">'+[['vis','Visitantes'],['kids','Crianças'],['docs','Estudos e docs']].map(([k,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>';
-  return sub+({vis:vVisitantes,kids:vKids,docs:vDocs}[cur])();
+  const mods=MODS.filter(m=>modOk(m[1]));
+  if(!mods.length)return '<div class="empty"><b>Nenhuma área liberada</b></div>';
+  let cur=ui.ig||mods[0][0];if(!mods.some(m=>m[0]===cur))cur=mods[0][0];
+  subColl(MODS.find(m=>m[0]===cur)[1]);
+  const head=lim?'<div class="vh"><h1>Olá'+(lim.name?', '+esc(lim.name.split(' ')[0]):'')+'!</h1><p>Conectado como '+esc(fbUser?.email||'')+' · <button class="lnk" id="g-out3">Sair</button></p></div>':'';
+  const sub=mods.length>1?'<div class="seg2">'+mods.map(([k,,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>':'';
+  return head+sub+({vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin}[cur])();
 }
-
+const modCh=c=>lim?(lim[c]||[]):['DR','GP'];
 // visitantes
 function vVisitantes(){
   const q=norm(ui.vq||''),f=ui.vf||'';
@@ -763,12 +774,12 @@ function vVisitantes(){
 }
 function welcomeLink(v){const n=waNum(v.phone);if(!n)return '';const t='Olá, '+(v.name||'').split(' ')[0]+'! Foi uma alegria ter você conosco na VI IPR Londrina'+(v.church&&v.church!=='ALL'?' ('+CH[v.church]+')':'')+'. Volte sempre! Se precisar de oração ou quiser conhecer mais, conte com a gente.';return 'https://wa.me/'+n+'?text='+encodeURIComponent(t)}
 function editVisitor(id){
-  const v=id?JSON.parse(JSON.stringify(S.visitors[id])):{name:'',phone:'',church:defCh(),date:fd(today),invited:'',obs:'',status:'novo',log:[]};
+  const v=id?JSON.parse(JSON.stringify(S.visitors[id])):{name:'',phone:'',church:defCh('visitors'),date:fd(today),invited:'',obs:'',status:'novo',log:[]};
   v.log=v.log||[];let confirmDel=false;
   const draw=()=>{
     shell(id?v.name:'Novo visitante','Visitantes',
      fld('v-n','Nome',v.name)+fld('v-p','WhatsApp',v.phone,' inputmode="tel" placeholder="(43) 90000-0000"')+
-     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('v-c',v.church)+'</div><div>'+fld('v-d','Data da visita',v.date,' type="date"')+'</div></div>'+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('v-c',v.church,'visitors')+'</div><div>'+fld('v-d','Data da visita',v.date,' type="date"')+'</div></div>'+
      fld('v-i','Quem convidou (opcional)',v.invited)+
      '<label class="f">Situação</label><div class="chips">'+Object.entries(VST).map(([k,l])=>'<button class="chip" data-vs="'+k+'" aria-pressed="'+((v.status||'novo')===k)+'">'+l+'</button>').join('')+'</div>'+
      (welcomeLink(v)?'<a class="btn wa" style="margin-top:12px" target="_blank" rel="noopener" href="'+esc(welcomeLink(v))+'">Enviar boas-vindas no WhatsApp</a>':'')+
@@ -801,13 +812,13 @@ function vKids(){
    :'<div class="empty"><b>Nenhuma criança '+(q?'encontrada':'cadastrada')+'</b>Toque em + Criança para cadastrar.</div>');
 }
 function editKid(id){
-  const k=id?JSON.parse(JSON.stringify(S.kids[id])):{name:'',birth:'',church:defCh(),guardians:'',phone:'',allergy:'',pickup:'',obs:'',consent:false};
+  const k=id?JSON.parse(JSON.stringify(S.kids[id])):{name:'',birth:'',church:defCh('kids'),guardians:'',phone:'',allergy:'',pickup:'',obs:'',consent:false};
   let confirmDel=false;
   const draw=()=>{
     const a=ageOf(k.birth);
     shell(id?k.name:'Nova criança',a!=null?a+' anos · '+kidGroup(a):'Crianças',
      fld('k-n','Nome da criança',k.name)+
-     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('k-b','Nascimento',k.birth,' type="date"')+'</div><div>'+chSel('k-c',k.church)+'</div></div>'+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('k-b','Nascimento',k.birth,' type="date"')+'</div><div>'+chSel('k-c',k.church,'kids')+'</div></div>'+
      fld('k-g','Responsáveis',k.guardians,' placeholder="Mãe, pai ou responsável"')+fld('k-p','WhatsApp do responsável',k.phone,' inputmode="tel" placeholder="(43) 90000-0000"')+
      (waNum(k.phone)?'<a class="btn wa" style="margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/'+waNum(k.phone)+'">Falar com o responsável</a>':'')+
      '<label class="f" for="k-a">Alergias, restrições ou cuidados</label><textarea class="i" id="k-a" style="min-height:70px" placeholder="Ex.: alergia a amendoim">'+esc(k.allergy)+'</textarea>'+
@@ -837,14 +848,14 @@ function vDocs(){
    :'<div class="empty"><b>Nada '+(q?'encontrado':'cadastrado')+' em '+DK[kind]+'</b>Toque no botão acima para adicionar o link de um arquivo.</div>');
 }
 function editDoc(id){
-  const d=id?Object.assign({},S.docs[id]):{title:'',kind:ui.dk||'estudo',church:ui.church==='ALL'?'ALL':ui.church,folder:'',url:'',date:fd(today),obs:''};
+  const d=id?Object.assign({},S.docs[id]):{title:'',kind:ui.dk||'estudo',church:defCh('docs'),folder:'',url:'',date:fd(today),obs:''};
   const folders=[...new Set(Object.values(S.docs).map(x=>x.folder).filter(Boolean))].sort();
   let confirmDel=false;
   const draw=()=>{
     shell(id?d.title:'Novo arquivo',DK[d.kind]||'',
      fld('d-t','Título',d.title,' placeholder="Ex.: Estudo de Romanos 8"')+
      '<label class="f" for="d-k">Tipo</label><select class="i" id="d-k">'+Object.entries(DK).map(([k,l])=>'<option value="'+k+'"'+(d.kind===k?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
-     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('d-c',d.church)+'</div><div>'+fld('d-d','Data',d.date,' type="date"')+'</div></div>'+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('d-c',d.church,'docs')+'</div><div>'+fld('d-d','Data',d.date,' type="date"')+'</div></div>'+
      fld('d-f','Pasta',d.folder,' list="d-fl" placeholder="Ex.: Série Romanos, Atas, Estatuto"')+'<datalist id="d-fl">'+folders.map(f=>'<option value="'+esc(f)+'">').join('')+'</datalist>'+
      fld('d-u','Link do Google Drive',d.url,' type="url" placeholder="https://drive.google.com/..."')+
      (okUrl(d.url)?'<a class="btn" style="margin-top:8px" href="'+esc(d.url)+'" target="_blank" rel="noopener">Abrir arquivo</a>':'')+
@@ -868,15 +879,136 @@ $('main').addEventListener('click',ev=>{
   if(t.id==='vis-add')return editVisitor(null);
   if(t.id==='kid-add')return editKid(null);
   if(t.id==='doc-add')return editDoc(null);
+  if(t.id==='g-out3')return firebase.auth().signOut().then(()=>location.reload());
 });
 $('main').addEventListener('input',ev=>{const id=ev.target.id;if(ui.tab!=='igreja'||!['vq','kq','dq'].includes(id))return;ui[id]=ev.target.value;const pos=ev.target.selectionStart;render(true);const n=$(id);if(n){n.focus();n.setSelectionRange(pos,pos)}});
+
+// ---------- financeiro ----------
+S.fin={};S.acl={};
+let lim=null; // null = admin; objeto de acessos = responsável
+const FT={dizimo:'Dízimo',oferta:'Oferta',conta:'Conta a pagar'};
+const FPAY=['Pix','Dinheiro','Cartão','Transferência','Boleto'];
+const FCAT=['Aluguel','Água','Luz','Internet e telefone','Manutenção','Limpeza','Missões e ofertas especiais','Ajuda social','Material e eventos','Impostos e taxas','Outros'];
+const brl=c=>(c<0?'-':'')+'R$ '+(Math.abs(c)/100).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const parseBRL=s=>{s=String(s||'').replace(/[^\d,.-]/g,'');if(!s)return 0;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const v=Math.round(parseFloat(s)*100);return isFinite(v)?v:0};
+const finChurches=()=>modCh('fin');
+function subFin(){subColl('fin');if(!lim&&db&&!subOn.acl){subOn.acl=1;db.collection('acl').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=d.data();S.acl=o;if(ui.tab==='ajustes')render()},()=>{})}}
+const finAll=()=>Object.entries(S.fin).map(([id,f])=>({id,...f})).filter(f=>finChurches().includes(f.church)&&(ui.church==='ALL'||f.church===ui.church));
+const isOut=f=>f.type==='conta';
+const finDate=f=>f.type==='conta'?(f.paid?(f.paidAt||f.due):f.due):f.date;
+
+function vFin(){
+  subFin();
+  const ym=ui.ym,all=finAll(),t0=fd(today);
+  const mon=all.filter(f=>(finDate(f)||'').startsWith(ym));
+  const sum=a=>a.reduce((s,f)=>s+(+f.amount||0),0);
+  const diz=mon.filter(f=>f.type==='dizimo'),ofe=mon.filter(f=>f.type==='oferta'),paid=mon.filter(f=>f.type==='conta'&&f.paid);
+  const ent=sum(diz)+sum(ofe),sai=sum(paid);
+  const pend=all.filter(f=>f.type==='conta'&&!f.paid).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
+  const late=pend.filter(f=>f.due&&f.due<t0),soon=pend.filter(f=>f.due>=t0&&f.due<=fd(new Date(today.getFullYear(),today.getMonth(),today.getDate()+15)));
+  const flt=ui.ff||'';
+  const list=mon.filter(f=>!flt||f.type===flt).sort((a,b)=>(finDate(b)||'').localeCompare(finDate(a)||''));
+  const row=f=>'<button class="prow" data-fin="'+f.id+'"><span class="pn">'+esc(f.type==='conta'?(f.desc||f.cat||'Conta'):(f.name||(f.type==='oferta'?'Oferta':'Dízimo')))+'<small>'+esc([brDate(finDate(f)),FT[f.type]+(f.type==='conta'&&f.cat?' · '+f.cat:''),f.type!=='conta'&&f.pay,ui.church==='ALL'&&f.church,f.type==='conta'&&(f.paid?'paga':'vence '+brDate(f.due))].filter(Boolean).join(' · '))+'</small></span><b class="amt'+(isOut(f)?' out':'')+'">'+(isOut(f)?'- ':'')+brl(+f.amount||0)+'</b></button>';
+  const yr=ym.slice(0,4),giv={};for(const f of all)if(f.type==='dizimo'&&(f.date||'').startsWith(yr)&&f.name){const k=f.name.trim();giv[k]=(giv[k]||0)+(+f.amount||0)}
+  return ''+
+   '<div class="actions"><button class="btn pri" id="fin-diz">+ Dízimo</button><button class="btn pri" id="fin-ofe">+ Oferta</button><button class="btn" id="fin-con">+ Conta a pagar</button><button class="btn" id="fin-rep">Copiar relatório</button></div>'+
+   '<div class="kpis">'+[[brl(ent),'entradas no mês','Dízimos '+brl(sum(diz))+' · Ofertas '+brl(sum(ofe))],[brl(sai),'contas pagas no mês',paid.length+' conta(s)'],[brl(ent-sai),'saldo do mês',''],[brl(sum(pend)),'a pagar (em aberto)',pend.length+' conta(s)'+(late.length?' · '+late.length+' atrasada(s)':'')]].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
+   (late.length||soon.length?'<h3 class="sec">Contas para pagar</h3>'+late.map(f=>'<div class="al r"><button class="alb" data-fin="'+f.id+'"><b>Atrasada: '+esc(f.desc||f.cat||'Conta')+' · '+brl(+f.amount||0)+'</b><span>Venceu em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join('')+soon.map(f=>'<div class="al"><button class="alb" data-fin="'+f.id+'"><b>'+esc(f.desc||f.cat||'Conta')+' · '+brl(+f.amount||0)+'</b><span>Vence em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join(''):'')+
+   '<h3 class="sec">Lançamentos de '+MO[+ym.slice(5)-1]+'</h3><div class="chips hs" style="margin-bottom:12px">'+[['','Todos'],['dizimo','Dízimos'],['oferta','Ofertas'],['conta','Contas']].map(([k,l])=>'<button class="chip" data-ff="'+k+'" aria-pressed="'+(flt===k)+'">'+l+'</button>').join('')+'</div>'+
+   (list.length?list.map(row).join(''):'<div class="empty"><b>Nenhum lançamento neste mês</b>Use os botões acima para registrar dízimos, ofertas e contas.</div>')+
+   (Object.keys(giv).length?'<details class="ri" style="margin-top:16px"><summary>Dízimos por pessoa em '+yr+'</summary>'+Object.entries(giv).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class="tm"><span style="text-transform:none;font-size:14px;color:var(--ink);font-weight:600">'+esc(n)+'</span><b>'+brl(v)+'</b></div>').join('')+'</details>':'')+
+   '<p class="note" style="margin-top:16px">Os lançamentos com nome são dados sensíveis: só a coordenação e os tesoureiros autorizados veem esta área.</p>';
+}
+function finReport(){
+  const ym=ui.ym,all=finAll(),sum=a=>a.reduce((s,f)=>s+(+f.amount||0),0);
+  let t='Relatório financeiro · '+MO[+ym.slice(5)-1]+' '+ym.slice(0,4)+'\nVI IPR Londrina\n';
+  for(const ch of (ui.church==='ALL'?finChurches():[ui.church])){
+    const m=all.filter(f=>f.church===ch&&(finDate(f)||'').startsWith(ym));
+    const d=sum(m.filter(f=>f.type==='dizimo')),o=sum(m.filter(f=>f.type==='oferta')),p=m.filter(f=>f.type==='conta'&&f.paid);
+    const cats={};for(const f of p){const c=f.cat||'Outros';cats[c]=(cats[c]||0)+(+f.amount||0)}
+    const ab=all.filter(f=>f.church===ch&&f.type==='conta'&&!f.paid);
+    t+='\n'+CH[ch]+'\nDízimos: '+brl(d)+'\nOfertas: '+brl(o)+'\nTotal de entradas: '+brl(d+o)+'\nSaídas (contas pagas): '+brl(sum(p))+(Object.keys(cats).length?'\n'+Object.entries(cats).map(([c,v])=>'  • '+c+': '+brl(v)).join('\n'):'')+'\nSaldo do mês: '+brl(d+o-sum(p))+'\nContas em aberto: '+brl(sum(ab))+' ('+ab.length+')\n';
+  }
+  return t;
+}
+function editFin(id,type){
+  const f=id?Object.assign({},S.fin[id]):{type,church:ui.church==='ALL'?finChurches()[0]:ui.church,date:fd(today),amount:0,name:'',pay:'Pix',desc:'',cat:'',due:fd(today),paid:false,paidAt:'',obs:''};
+  if(!finChurches().includes(f.church))f.church=finChurches()[0];
+  const names=[...new Set([...Object.values(S.fin).map(x=>x.name).filter(Boolean),...(lim?[]:Object.values(S.people).map(p=>p.name))])].sort((a,b)=>norm(a).localeCompare(norm(b)));
+  let confirmDel=false,rep=1;
+  const draw=()=>{
+    const c=f.type==='conta';
+    shell(id?(FT[f.type]+' · '+brl(+f.amount||0)):('Novo: '+FT[f.type]),'Financeiro',
+     '<label class="f" for="f-c">Igreja</label><select class="i" id="f-c">'+finChurches().map(k=>'<option value="'+k+'"'+(f.church===k?' selected':'')+'>'+CH[k]+'</option>').join('')+'</select>'+
+     fld('f-v','Valor (R$)',f.amount?(f.amount/100).toFixed(2).replace('.',','):'',' inputmode="decimal" placeholder="0,00"')+
+     (c?fld('f-d','Descrição',f.desc,' placeholder="Ex.: Conta de luz, aluguel"')+
+        '<label class="f" for="f-k">Categoria</label><select class="i" id="f-k">'+FCAT.map(k=>'<option'+(f.cat===k?' selected':'')+'>'+k+'</option>').join('')+'</select>'+
+        fld('f-due','Vencimento',f.due,' type="date"')+
+        '<label class="ckl"><input type="checkbox" id="f-pd"'+(f.paid?' checked':'')+'> Já foi paga</label>'+(f.paid?fld('f-pa','Data do pagamento',f.paidAt||fd(today),' type="date"'):'')+
+        (id?'':'<label class="f" for="f-r">Repetir todo mês</label><select class="i" id="f-r">'+[1,3,6,12].map(n=>'<option value="'+n+'"'+(rep===n?' selected':'')+'>'+(n===1?'Não repetir':'Por '+n+' meses')+'</option>').join('')+'</select>')
+       :fld('f-n','Nome de quem '+(f.type==='dizimo'?'dizimou':'ofertou')+(f.type==='oferta'?' (opcional)':''),f.name,' list="f-nl" autocomplete="off"')+'<datalist id="f-nl">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
+        '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('f-dt','Data',f.date,' type="date"')+'</div><div><label class="f" for="f-p">Forma</label><select class="i" id="f-p">'+FPAY.map(k=>'<option'+(f.pay===k?' selected':'')+'>'+k+'</option>').join('')+'</select></div></div>')+
+     '<label class="f" for="f-o">Observação</label><input class="i" id="f-o" value="'+esc(f.obs||'')+'">'+
+     '<div class="foot">'+(id?'<button class="btn dan" id="f-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="f-ok">Salvar</button></div>');
+    const grab=()=>{f.church=val('f-c');f.amount=parseBRL(val('f-v'));f.obs=val('f-o');
+      if(c){f.desc=val('f-d');f.cat=val('f-k');f.due=val('f-due');f.paid=$('f-pd').checked;f.paidAt=f.paid?(val('f-pa')||f.paidAt||fd(today)):'';if($('f-r'))rep=+$('f-r').value}
+      else{f.name=val('f-n');f.date=val('f-dt');f.pay=val('f-p')}};
+    if($('f-pd'))$('f-pd').onchange=()=>{grab();draw()};
+    $('f-ok').onclick=()=>{grab();if(!f.amount||f.amount<=0)return toast('Digite o valor.');if(f.type==='dizimo'&&!f.name)return toast('Digite o nome de quem dizimou.');if(c&&!f.due)return toast('Escolha o vencimento.');
+      if(!id&&c&&rep>1){const d0=pd(f.due);for(let i=0;i<rep;i++){const d=new Date(d0.getFullYear(),d0.getMonth()+i,Math.min(d0.getDate(),28));write('fin',uid('f'),Object.assign({},f,{due:i?fd(d):f.due,paid:i?false:f.paid,paidAt:i?'':f.paidAt}))}toast(rep+' contas criadas.')}
+      else{write('fin',id||uid('f'),f);toast('Lançamento salvo.')}
+      closeSheet();render()};
+    if($('f-del'))$('f-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('fin',id,null);closeSheet();render();toast('Lançamento apagado.')};
+  };
+  openSheet=null;draw();
+}
+const ACLM=[['visitors','Visitantes'],['kids','Crianças'],['docs','Estudos e docs'],['fin','Financeiro']];
+function vAcl(){
+  return '<h3 class="sec">Acessos dos responsáveis</h3><p class="note">Cada responsável entra neste mesmo endereço com a conta Google dele e vê só as áreas e igrejas marcadas. Escalas, telefones e ajustes continuam só com você.</p>'+
+   Object.entries(S.acl).map(([em,a])=>'<div class="drow"><span class="dopen"><b>'+esc(a.name||em)+'</b><small>'+esc(em)+'</small><small>'+esc(ACLM.filter(([k])=>(a[k]||[]).length).map(([k,l])=>l+' ('+a[k].join(', ')+')').join(' · ')||'Sem áreas')+'</small></span><button class="btn sm" data-acled="'+esc(em)+'">Editar</button><button class="btn sm dan" data-acldel="'+esc(em)+'">Remover</button></div>').join('')+
+   '<div class="foot"><button class="btn" id="acl-new">+ Responsável</button></div>';
+}
+function editAcl(em){
+  const a=em?JSON.parse(JSON.stringify(S.acl[em]||{})):{name:''};
+  shell(em?(a.name||em):'Novo responsável','Marque o que esta pessoa pode ver e editar',
+   fld('acl-n','Nome',a.name,' placeholder="Iago"')+fld('acl-e','Gmail',em||'',' type="email" placeholder="nome@gmail.com"'+(em?' disabled':''))+
+   '<table class="acl"><thead><tr><th></th><th>Del Rey</th><th>Guilherme Pires</th></tr></thead><tbody>'+ACLM.map(([k,l])=>'<tr><td>'+l+'</td>'+['DR','GP'].map(c=>'<td><input type="checkbox" id="acl-'+k+'-'+c+'" aria-label="'+l+' '+c+'"'+((a[k]||[]).includes(c)?' checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table>'+
+   '<p class="note">Dados de crianças e do financeiro são sensíveis: libere só para quem cuida dessas áreas.</p><div class="foot"><button class="btn pri" id="acl-save">Salvar</button></div>');
+  openSheet=null;
+  $('acl-save').onclick=()=>{const e=(em||val('acl-e')).toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))return toast('Digite um e-mail válido.');
+    const o={name:val('acl-n')};for(const[k]of ACLM)o[k]=['DR','GP'].filter(c=>$('acl-'+k+'-'+c).checked);
+    if(!ACLM.some(([k])=>o[k].length))return toast('Marque pelo menos uma área.');
+    S.acl[e]=o;write('acl',e,o);closeSheet();render();toast('Acesso salvo para '+(o.name||e)+'.')};
+}
+function bindFin(){
+  $('main').addEventListener('click',ev=>{
+    const t=ev.target.closest('button');if(!t)return;
+    if(t.dataset.fin)return editFin(t.dataset.fin);
+    if('ff' in t.dataset){ui.ff=t.dataset.ff;return render()}
+    if(t.dataset.finpay){const f=Object.assign({},S.fin[t.dataset.finpay]);f.paid=true;f.paidAt=fd(today);write('fin',t.dataset.finpay,f);toast('Conta marcada como paga.');return render()}
+    if(t.dataset.acldel){if(t.dataset.c!=='1'){t.dataset.c='1';t.textContent='Confirmar';return}write('acl',t.dataset.acldel,null);delete S.acl[t.dataset.acldel];toast('Acesso removido.');return render()}
+    const map={'fin-diz':()=>editFin(null,'dizimo'),'fin-ofe':()=>editFin(null,'oferta'),'fin-con':()=>editFin(null,'conta'),
+      'fin-rep':()=>{const t=finReport();navigator.clipboard.writeText(t).then(()=>toast('Relatório copiado.'),()=>{shell('Relatório','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+      'acl-new':()=>editAcl(null)};
+    if(t.dataset.acled)return editAcl(t.dataset.acled);
+    if(map[t.id])map[t.id]();
+  });
+}
+bindFin();
+function startLim(fs,acl){
+  lim=acl;db=fs;mode='db';document.body.classList.remove('nologin');document.body.classList.add('lim');
+  const chs=['DR','GP'].filter(c=>ACLM.some(([k])=>(acl[k]||[]).includes(c)));
+  if(!chs.includes(ui.church))ui.church=chs.length>1?'ALL':chs[0];
+  for(const c of['DR','GP'])$('c-'+c).hidden=!chs.includes(c);$('c-ALL').hidden=chs.length<2;
+  ui.tab='igreja';render();
+}
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs','fin'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
