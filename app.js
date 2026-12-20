@@ -181,7 +181,7 @@ function vAjustes(){['visitors','kids','docs'].forEach(subColl);subFin();
   '<h3 class="sec">Regras por igreja</h3>'+['DR','GP'].map(k=>'<label class="ckl"><input type="checkbox" id="bf-'+k+'"'+(backsF(k)?' checked':'')+'> '+CH[k]+': backs só mulheres</label><label class="ckl"><input type="checkbox" id="ji-'+k+'"'+(joinInst(k)?' checked':'')+'> '+CH[k]+': juntar instrumentos numa linha na imagem</label>').join('')+
   '<div class="foot"><button class="btn pri" id="cfg-save">Salvar ajustes</button></div>'+
   vFuncoes()+vTimes()+
-  vAcl()+'<h3 class="sec">Backup</h3><p class="note">Copie todos os dados (pessoas, eventos, times, músicas, telefones e ajustes) para guardar uma cópia, ou importe um backup.</p><div class="foot"><button class="btn" id="bk-copy">Copiar backup</button><button class="btn" id="bk-imp">Importar backup</button></div>'+
+  vAgendaAdj()+vAcl()+'<h3 class="sec">Backup</h3><p class="note">Copie todos os dados (pessoas, eventos, times, músicas, telefones e ajustes) para guardar uma cópia, ou importe um backup.</p><div class="foot"><button class="btn" id="bk-copy">Copiar backup</button><button class="btn" id="bk-imp">Importar backup</button></div>'+
   '<h3 class="sec">Conta</h3><p class="note">Conectado como '+esc(fbUser?.email||'')+'. Os dados ficam salvos na nuvem (Firebase) e aparecem em qualquer aparelho em que você entrar com esta conta.</p><div class="foot"><button class="btn" id="g-out2">Sair</button></div>';
 }
 
@@ -245,11 +245,11 @@ function editEvent(evId,preset){
     '<label class="f" for="ed">Data</label><input class="i" type="date" id="ed" value="'+e.date+'">'+
     '<label class="f">Tipo</label><div class="chips">'+Object.entries(TYPES).map(([k,t])=>'<button class="chip" data-et="'+k+'" aria-pressed="'+(e.type===k)+'">'+t.l+'</button>').join('')+'</div>'+
     '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px"><div><label class="f" for="etm">Horário</label><input class="i" id="etm" value="'+esc(e.time)+'" placeholder="20h"></div><div><label class="f" for="etg">Destaque</label><input class="i" id="etg" value="'+esc(e.tag)+'" placeholder="Ceia"></div></div>'+
-    '<label class="f" for="eob">Observação (aparece no cartão)</label><input class="i" id="eob" value="'+esc(e.obs||'')+'" placeholder="Ex.: Infantil faz apresentação">'+
+    '<label class="f" for="eob">Observação (aparece no cartão)</label><input class="i" id="eob" value="'+esc(e.obs||'')+'" placeholder="Ex.: Infantil faz apresentação">'+'<label class="f" for="epi">Texto na agenda dos membros (opcional)</label><input class="i" id="epi" value="'+esc(e.pubInfo||'')+'" placeholder="Ex.: Local: chácara, traga um prato"><label class="ckl"><input type="checkbox" id="ehd"'+(e.hide?' checked':'')+'> Não mostrar na agenda dos membros</label>'+
     '<label class="f" for="ett">Título (opcional)</label><input class="i" id="ett" value="'+esc(e.title)+'" placeholder="'+esc(TYPES[e.type].l)+'">'+
     '<label class="f">Funções deste evento</label><div class="chips">'+ROLES.map(r=>'<button class="chip" data-er="'+r.k+'" aria-pressed="'+e.roles.includes(r.k)+'">'+esc(roleLabel(e,r.k))+'</button>').join('')+'</div>'+
     (isNew?'':teamsBlock(e))+'<div class="foot">'+(isNew?'':'<button class="btn dan" id="ev-del">'+(confirmDel?'Toque de novo para apagar':'Apagar evento')+'</button><button class="btn" id="ev-dup">Duplicar</button>')+'<button class="btn pri" id="ev-ok">Salvar</button></div>');
-    const grab=()=>{e.date=$('ed').value||e.date;e.time=$('etm').value.trim();e.tag=$('etg').value.trim();e.title=$('ett').value.trim();e.obs=$('eob').value.trim()};
+    const grab=()=>{e.date=$('ed').value||e.date;e.time=$('etm').value.trim();e.tag=$('etg').value.trim();e.title=$('ett').value.trim();e.obs=$('eob').value.trim();e.pubInfo=$('epi').value.trim();e.hide=$('ehd').checked};
     $('sheet').querySelectorAll('[data-ec]').forEach(b=>b.onclick=()=>{grab();e.church=b.dataset.ec;draw()});
     $('sheet').querySelectorAll('[data-et]').forEach(b=>b.onclick=()=>{grab();e.type=b.dataset.et;e.roles=[...TYPES[e.type].roles];if(isNew)e.time=defTime(e);draw()});
     $('sheet').querySelectorAll('[data-er]').forEach(b=>b.onclick=()=>{grab();const k=b.dataset.er;e.roles=e.roles.includes(k)?e.roles.filter(x=>x!==k):ROLES.map(r=>r.k).filter(x=>x===k||e.roles.includes(x));draw()});
@@ -663,10 +663,11 @@ async function syncPub(){
       if(S.pub[t]!==key){b.set(db.doc('pub/'+t),{...p,upd:Date.now()});S.pub[t]=key;n++}
       if(n>=400)await flush();
     }
+    {const items=agendaItems(),key=JSON.stringify(items)+'||{}';if(S.pub[AG_ID]!==key){b.set(db.doc('pub/'+AG_ID),{items,upd:Date.now()});S.pub[AG_ID]=key;n++}}
     // links de pessoas apagadas
     const live=new Set(Object.values(S.links).map(x=>x.t));
     for(const[pid,l]of Object.entries(S.links))if(!S.people[pid]){b.delete(db.doc('links/'+pid));b.delete(db.doc('pub/'+l.t));live.delete(l.t);n+=2}
-    for(const t of Object.keys(S.pub))if(!live.has(t)){b.delete(db.doc('pub/'+t));n++}
+    for(const t of Object.keys(S.pub))if(!live.has(t)&&t!==AG_ID){b.delete(db.doc('pub/'+t));n++}
     await flush();
   }catch(e){console.warn('pub',e)}
   pubBusy=false;
@@ -1003,6 +1004,42 @@ function startLim(fs,acl){
   ui.tab='igreja';render();
 }
 
+// ---------- agenda pública ----------
+const AG_ID='agenda-publica-vi-ipr-londrina';
+const tkey=t=>{t=t||'';const m=t.match(/(\d{1,2})(?:[h:](\d{2}))?/);return m?m[1].padStart(2,'0')+(m[2]||'00'):/manh/i.test(t)?'0900':/tarde/i.test(t)?'1500':/noite/i.test(t)?'1900':'9999'};
+const agTitle=e=>e.title||TYPES[e.type]?.l||'Evento';
+function agendaItems(){
+  const from=fd(new Date(today.getFullYear(),today.getMonth(),1)),to=fd(new Date(today.getFullYear(),today.getMonth()+7,0));
+  return Object.entries(S.events).map(([id,e])=>({id,...e})).filter(e=>e.date>=from&&e.date<=to&&e.type!=='ensaio'&&!e.hide)
+    .sort((a,b)=>a.date.localeCompare(b.date)||tkey(a.time).localeCompare(tkey(b.time)))
+    .map(e=>({date:e.date,church:e.church,title:agTitle(e),time:e.time||'',tag:e.tag||'',type:e.type||'outro',info:e.pubInfo||''}));
+}
+const agendaLink=()=>APP_URL()+'#agenda';
+function vAgendaAdj(){
+  return '<h3 class="sec">Agenda para os membros</h3><p class="note">Página sem login com a programação dos próximos meses das duas igrejas (cultos, estudos, reuniões e eventos, sem os nomes da escala). Ela atualiza sozinha quando você muda os eventos. Ensaios não aparecem.</p><div class="linkbox">'+esc(agendaLink())+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="ag-copy">Copiar link</button><a class="btn wa" style="flex:1" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Confira a programação da VI IPR Londrina: '+agendaLink())+'">Compartilhar no WhatsApp</a></div>';
+}
+$('main').addEventListener('click',ev=>{const t=ev.target.closest('button');if(t?.id==='ag-copy')navigator.clipboard.writeText(agendaLink()).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'))});
+
+function bootAgenda(){
+  document.body.classList.add('vol','agenda');document.querySelector('.brand b').textContent='Agenda';document.title='Agenda VI IPR Londrina';
+  const fs=fbInit();if(!fs)return;
+  $('main').innerHTML='<div class="empty"><b>Carregando a programação…</b></div>';
+  let A=null;let ch=(()=>{try{return localStorage.getItem('ag-ch')||'ALL'}catch(e){return 'ALL'}})();
+  const draw=()=>{
+    if(!A){$('main').innerHTML='<div class="empty"><b>Agenda indisponível</b>Tente de novo mais tarde.</div>';return}
+    const t0=fd(today),its=A.filter(x=>x.date>=t0&&(ch==='ALL'||x.church===ch));
+    const months={};for(const x of its)(months[x.date.slice(0,7)]=months[x.date.slice(0,7)]||[]).push(x);
+    $('main').innerHTML='<div class="vh"><h1>Programação</h1><p>Cultos, estudos e eventos da VI IPR Londrina.</p></div>'+
+     '<div class="seg2">'+[['ALL','Todas'],['DR','Del Rey'],['GP','Guilherme Pires']].map(([k,l])=>'<button data-agc="'+k+'" aria-pressed="'+(ch===k)+'">'+l+'</button>').join('')+'</div>'+
+     (its.length?Object.entries(months).map(([ym,xs])=>'<h3 class="sec">'+MO[+ym.slice(5)-1]+' '+ym.slice(0,4)+'</h3>'+xs.map(x=>{const d=pd(x.date);return '<div class="agr'+(x.date===t0?' hoje':'')+'"><div class="agd '+esc(x.type)+'"><b>'+dd(x.date)+'</b><span>'+WD[d.getDay()].slice(0,3)+'</span></div><div class="agt"><b>'+esc(x.title)+'</b><small>'+esc([x.time,CH[x.church]||x.church].filter(Boolean).join(' · '))+'</small>'+(x.info?'<small>'+esc(x.info)+'</small>':'')+'</div>'+(x.tag?'<span class="tag">'+esc(x.tag)+'</span>':'')+'</div>'}).join('')).join('')
+      :'<div class="empty"><b>Nenhum evento programado</b>A programação dos próximos meses aparece aqui.</div>')+
+     '<p class="note" style="margin-top:22px;text-align:center">Dica: no iPhone, toque em Compartilhar e em "Adicionar à Tela de Início" para ter a agenda sempre à mão.</p>';
+  };
+  $('main').addEventListener('click',ev=>{const b=ev.target.closest('[data-agc]');if(!b)return;ch=b.dataset.agc;try{localStorage.setItem('ag-ch',ch)}catch(e){}draw()});
+  const tm=setTimeout(()=>{if(!A)$('main').innerHTML='<div class="empty"><b>Ainda carregando…</b>Verifique a internet.</div>'},10000);
+  fs.doc('pub/'+AG_ID).onSnapshot(s=>{clearTimeout(tm);A=s.exists?(s.data().items||[]):null;draw()},()=>{clearTimeout(tm);A=null;draw()});
+}
+
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
@@ -1012,5 +1049,5 @@ function importSheet(){
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
-if(vt)bootVol(vt);else{render();bootAdmin()}
+if(vt)bootVol(vt);else if(location.hash==='#agenda')bootAgenda();else{render();bootAdmin()}
 }
