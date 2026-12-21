@@ -750,7 +750,7 @@ const defCh=(m)=>{const c=ui.church==='ALL'?'DR':ui.church;return lim&&m&&!modCh
 const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
 const val=id=>($(id)?.value||'').trim();
 
-const MODS=[['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos'],['fin','fin','Financeiro']];
+const MODS=[['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro']];
 const modOk=c=>!lim||(lim[c]||[]).length>0;
 function vIgreja(){
   const mods=MODS.filter(m=>modOk(m[1]));
@@ -837,15 +837,15 @@ function editKid(id){
 }
 
 // estudos e documentos (links do Google Drive)
-const DK={estudo:'Estudos bíblicos',doc:'Documentos da igreja'};
+const DK={estudo:'Estudos bíblicos',pregacao:'Pregações',doc:'Documentos da igreja'};
 function vDocs(){
   const q=norm(ui.dq||''),kind=ui.dk||'estudo';
-  const list=Object.entries(S.docs).map(([id,d])=>({id,...d})).filter(d=>(d.kind||'estudo')===kind&&chOk(d.church)&&(!q||norm(d.title+' '+(d.folder||'')+' '+(d.obs||'')).includes(q))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||norm(a.title).localeCompare(norm(b.title)));
+  const list=Object.entries(S.docs).map(([id,d])=>({id,...d})).filter(d=>(d.kind||'estudo')===kind&&chOk(d.church)&&(!q||norm(d.title+' '+(d.folder||'')+' '+(d.obs||'')+' '+(d.who||'')+' '+(d.ref||'')).includes(q))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||norm(a.title).localeCompare(norm(b.title)));
   const groups={};for(const d of list)(groups[d.folder||'Sem pasta']=groups[d.folder||'Sem pasta']||[]).push(d);
   return '<div class="chips" style="margin-bottom:12px">'+Object.entries(DK).map(([k,l])=>'<button class="chip" data-dk="'+k+'" aria-pressed="'+(kind===k)+'">'+l+'</button>').join('')+'</div>'+
-   '<div class="actions"><button class="btn pri" id="doc-add">+ '+(kind==='estudo'?'Estudo':'Documento')+'</button></div><input class="i" id="dq" placeholder="Buscar por título, pasta ou assunto" value="'+esc(ui.dq||'')+'">'+
+   '<div class="actions"><button class="btn pri" id="doc-add">+ '+({estudo:'Estudo',pregacao:'Pregação',doc:'Documento'}[kind])+'</button></div><input class="i" id="dq" placeholder="Buscar por título, pasta ou assunto" value="'+esc(ui.dq||'')+'">'+
    '<p class="note">Suba o arquivo no Google Drive da igreja, toque em Compartilhar e em Copiar link, depois cole o link aqui.</p>'+
-   (list.length?Object.keys(groups).sort((a,b)=>a==='Sem pasta'?1:b==='Sem pasta'?-1:a.localeCompare(b)).map(g=>'<h3 class="sec">📁 '+esc(g)+'</h3>'+groups[g].map(d=>'<div class="drow">'+(okUrl(d.url)?'<a class="dopen" href="'+esc(d.url)+'" target="_blank" rel="noopener">':'<span class="dopen">')+'<b>'+esc(d.title)+'</b><small>'+esc([brDate(d.date),ui.church==='ALL'&&chLabel(d.church),d.obs].filter(Boolean).join(' · '))+'</small>'+(okUrl(d.url)?'</a>':'</span>')+'<button class="btn sm" data-doc="'+d.id+'">Editar</button></div>').join('')).join('')
+   (list.length?Object.keys(groups).sort((a,b)=>a==='Sem pasta'?1:b==='Sem pasta'?-1:a.localeCompare(b)).map(g=>'<h3 class="sec">📁 '+esc(g)+'</h3>'+groups[g].map(d=>'<div class="drow">'+(okUrl(d.url)?'<a class="dopen" href="'+esc(d.url)+'" target="_blank" rel="noopener">':'<span class="dopen">')+'<b>'+esc(d.title)+'</b><small>'+esc([brDate(d.date),d.who,d.ref,ui.church==='ALL'&&chLabel(d.church),d.obs].filter(Boolean).join(' · '))+'</small>'+(okUrl(d.url)?'</a>':'</span>')+'<button class="btn sm" data-doc="'+d.id+'">Editar</button></div>').join('')).join('')
    :'<div class="empty"><b>Nada '+(q?'encontrado':'cadastrado')+' em '+DK[kind]+'</b>Toque no botão acima para adicionar o link de um arquivo.</div>');
 }
 function editDoc(id){
@@ -857,13 +857,14 @@ function editDoc(id){
      fld('d-t','Título',d.title,' placeholder="Ex.: Estudo de Romanos 8"')+
      '<label class="f" for="d-k">Tipo</label><select class="i" id="d-k">'+Object.entries(DK).map(([k,l])=>'<option value="'+k+'"'+(d.kind===k?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+chSel('d-c',d.church,'docs')+'</div><div>'+fld('d-d','Data',d.date,' type="date"')+'</div></div>'+
-     fld('d-f','Pasta',d.folder,' list="d-fl" placeholder="Ex.: Série Romanos, Atas, Estatuto"')+'<datalist id="d-fl">'+folders.map(f=>'<option value="'+esc(f)+'">').join('')+'</datalist>'+
-     fld('d-u','Link do Google Drive',d.url,' type="url" placeholder="https://drive.google.com/..."')+
+     (d.kind==='pregacao'?'<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('d-w','Pregador(a)',d.who||'')+'</div><div>'+fld('d-r','Texto bíblico',d.ref||'',' placeholder="Ex.: João 3.16"')+'</div></div>':'')+fld('d-f','Pasta',d.folder,' list="d-fl" placeholder="Ex.: Série Romanos, Atas, Estatuto"')+'<datalist id="d-fl">'+folders.map(f=>'<option value="'+esc(f)+'">').join('')+'</datalist>'+
+     fld('d-u',d.kind==='pregacao'?'Link (Drive, YouTube ou áudio)':'Link do Google Drive',d.url,' type="url" placeholder="https://..."')+
      (okUrl(d.url)?'<a class="btn" style="margin-top:8px" href="'+esc(d.url)+'" target="_blank" rel="noopener">Abrir arquivo</a>':'')+
      fld('d-o','Descrição (opcional)',d.obs)+
      '<p class="note">No Drive, deixe o arquivo como "Qualquer pessoa com o link" só se puder ser visto por qualquer um. Documentos internos devem ficar restritos à liderança.</p>'+
      '<div class="foot">'+(id?'<button class="btn dan" id="d-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="d-ok">Salvar</button></div>');
-    const grab=()=>{d.title=val('d-t');d.kind=val('d-k');d.church=val('d-c');d.date=val('d-d');d.folder=val('d-f');d.url=val('d-u');d.obs=val('d-o')};
+    const grab=()=>{d.title=val('d-t');d.kind=val('d-k');d.church=val('d-c');d.date=val('d-d');d.folder=val('d-f');d.url=val('d-u');d.obs=val('d-o');if($('d-w')){d.who=val('d-w');d.ref=val('d-r')}};
+    $('d-k').onchange=()=>{grab();draw()};
     $('d-ok').onclick=()=>{grab();if(!d.title)return toast('Digite o título.');if(d.url&&!okUrl(d.url))return toast('O link precisa começar com https://');write('docs',id||uid('d'),d);ui.dk=d.kind;closeSheet();render();toast('Salvo.')};
     if($('d-del'))$('d-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('docs',id,null);closeSheet();render();toast('Apagado.')};
   };
