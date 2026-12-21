@@ -1104,7 +1104,7 @@ function importSheet(){
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
