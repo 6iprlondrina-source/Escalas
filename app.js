@@ -575,7 +575,7 @@ $('main').addEventListener('click',ev=>{
   ({'song-add':()=>editSong(null),'role-add':()=>editRole(null),'pl-copy':()=>{const ev=curEvent();if(!ev)return;const t=planText(ev);navigator.clipboard.writeText(t).then(()=>toast('Cronograma copiado.'),()=>{shell('Cronograma','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},'pl-tpl':()=>{const ev=curEvent();if(!ev)return;const e=JSON.parse(JSON.stringify(S.events[ev.id]));e.plan=TPL.map(([sec,t,title,min])=>({id:uid('i'),sec,t,title,det:'',min:min||'',resp:'',song:''}));saveE(ev.id,e);render();toast('Modelo aplicado. Edite à vontade.')},'a-add':()=>editEvent(null),'a-gen':genMonth,'a-sug':suggest,'a-img':exportDialog,'a-txt':waText,'p-add':()=>editPerson(null),
     'cfg-save':()=>{const c=JSON.parse(JSON.stringify(cfg()));for(const k of['DR','GP']){c.reminders[k]=$('rem-'+k).value.split('\n').map(s=>s.trim()).filter(Boolean);c.culto[k]=$('ct-'+k).value.trim();c.estudoDia[k]=+$('ed-'+k).value;c.estudoHora[k]=$('eh-'+k).value.trim()}c.limite=Math.max(1,+$('lim').value||4);c.backsF={DR:$('bf-DR').checked,GP:$('bf-GP').checked};c.joinInst={DR:$('ji-DR').checked,GP:$('ji-GP').checked};saveCfg(c);toast('Ajustes salvos.');render()},
     'g-out2':()=>firebase.auth().signOut().then(()=>location.reload()),
-    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,visitors:S.visitors,kids:S.kids,docs:S.docs,fin:S.fin,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,visitors:S.visitors,kids:S.kids,docs:S.docs,fin:S.fin,ext:S.ext,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
     'bk-imp':()=>importSheet(),
   }[t.id]||(()=>{}))();
 });
@@ -631,6 +631,7 @@ function startDb(fs){
   for(const k of['teams','songs','contacts','resp'])db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;render()},()=>{});
   db.collection('links').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.links=o;if(!s.metadata.fromCache)linksReady=true;schedPub()},()=>{});
   db.collection('pub').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=JSON.stringify(d.data().items||[])+'|'+(d.data().name||'')+'|'+JSON.stringify(d.data().info||{});S.pub=o;if(!s.metadata.fromCache)pubReady=true;schedPub()},()=>{});
+  subOn.ext=1;db.collection('ext').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.ext=o;if(!s.metadata.fromCache)extReady=true;schedPub();if(ui.tab==='igreja')render()},()=>{});
   db.doc('config/main').onSnapshot(s=>{S.cfg=s.exists?Object.assign({},s.data()):null;if(!s.metadata.fromCache)done('cfg');schedPub()},()=>done('cfg'));
 }
 
@@ -651,7 +652,7 @@ function pubFor(pid){
 let pubT=null,pubBusy=false;
 function schedPub(){clearTimeout(pubT);pubT=setTimeout(syncPub,1500)}
 async function syncPub(){
-  if(mode!=='db'||!pubReady||!linksReady||pubBusy||!db)return;
+  if(mode!=='db'||lim||!pubReady||!linksReady||!extReady||pubBusy||!db)return;
   pubBusy=true;
   try{
     let b=db.batch(),n=0;
@@ -750,16 +751,16 @@ const defCh=(m)=>{const c=ui.church==='ALL'?'DR':ui.church;return lim&&m&&!modCh
 const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
 const val=id=>($(id)?.value||'').trim();
 
-const MODS=[['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro']];
-const modOk=c=>!lim||(lim[c]||[]).length>0;
+const MODS=[['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro'],['ext','ext','Agenda']];
+const modOk=c=>!lim||(c!=='ext'&&(lim[c]||[]).length>0);
 function vIgreja(){
   const mods=MODS.filter(m=>modOk(m[1]));
   if(!mods.length)return '<div class="empty"><b>Nenhuma área liberada</b></div>';
   let cur=ui.ig||mods[0][0];if(!mods.some(m=>m[0]===cur))cur=mods[0][0];
   subColl(MODS.find(m=>m[0]===cur)[1]);
   const head=lim?'<div class="vh"><h1>Olá'+(lim.name?', '+esc(lim.name.split(' ')[0]):'')+'!</h1><p>Conectado como '+esc(fbUser?.email||'')+' · <button class="lnk" id="g-out3">Sair</button></p></div>':'';
-  const sub=mods.length>1?'<div class="seg2">'+mods.map(([k,,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>':'';
-  return head+sub+({vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin}[cur])();
+  const sub=mods.length>1?'<div class="seg2 sc">'+mods.map(([k,,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>':'';
+  return head+sub+({vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin,ext:vExt}[cur])();
 }
 const modCh=c=>lim?(lim[c]||[]):['DR','GP'];
 // visitantes
@@ -1005,38 +1006,95 @@ function startLim(fs,acl){
   ui.tab='igreja';render();
 }
 
-// ---------- agenda pública ----------
+// ---------- agenda pública + eventos externos ----------
 const AG_ID='agenda-publica-vi-ipr-londrina';
+S.ext={};let extReady=false;
 const tkey=t=>{t=t||'';const m=t.match(/(\d{1,2})(?:[h:](\d{2}))?/);return m?m[1].padStart(2,'0')+(m[2]||'00'):/manh/i.test(t)?'0900':/tarde/i.test(t)?'1500':/noite/i.test(t)?'1900':'9999'};
 const agTitle=e=>e.title||TYPES[e.type]?.l||'Evento';
+const agSort=(a,b)=>a.date.localeCompare(b.date)||tkey(a.time).localeCompare(tkey(b.time));
 function agendaItems(){
-  const from=fd(new Date(today.getFullYear(),today.getMonth(),1)),to=fd(new Date(today.getFullYear(),today.getMonth()+7,0));
-  return Object.entries(S.events).map(([id,e])=>({id,...e})).filter(e=>e.date>=from&&e.date<=to&&e.type!=='ensaio'&&!e.hide)
-    .sort((a,b)=>a.date.localeCompare(b.date)||tkey(a.time).localeCompare(tkey(b.time)))
+  const from=fd(new Date(today.getFullYear(),today.getMonth()-1,1)),to=fd(new Date(today.getFullYear(),today.getMonth()+8,0));
+  const own=Object.values(S.events).filter(e=>e.date>=from&&e.date<=to&&e.type!=='ensaio'&&!e.hide)
     .map(e=>({date:e.date,church:e.church,title:agTitle(e),time:e.time||'',tag:e.tag||'',type:e.type||'outro',info:e.pubInfo||''}));
+  const ext=Object.values(S.ext).filter(x=>x.date&&(x.end||x.date)>=from&&x.date<=to)
+    .map(x=>({date:x.date,end:x.end||'',church:'EXT',host:x.host||'',title:x.title,time:x.time||'',place:x.place||'',info:x.info||'',link:okUrl(x.link)?x.link:'',type:'ext',tag:''}));
+  return [...own,...ext].sort(agSort);
 }
 const agendaLink=()=>APP_URL()+'#agenda';
 function vAgendaAdj(){
-  return '<h3 class="sec">Agenda para os membros</h3><p class="note">Página sem login com a programação dos próximos meses das duas igrejas (cultos, estudos, reuniões e eventos, sem os nomes da escala). Ela atualiza sozinha quando você muda os eventos. Ensaios não aparecem.</p><div class="linkbox">'+esc(agendaLink())+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="ag-copy">Copiar link</button><a class="btn wa" style="flex:1" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Confira a programação da VI IPR Londrina: '+agendaLink())+'">Compartilhar no WhatsApp</a></div>';
+  return '<h3 class="sec">Agenda para os membros</h3><p class="note">Página sem login com a programação das duas igrejas e os eventos de outras igrejas que você divulgar, em visão semanal e mensal. Ela atualiza sozinha quando você muda os eventos. Ensaios e nomes da escala não aparecem.</p><div class="linkbox">'+esc(agendaLink())+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="ag-copy">Copiar link</button><a class="btn wa" style="flex:1" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Confira a programação da VI IPR Londrina: '+agendaLink())+'">Compartilhar no WhatsApp</a></div>';
 }
-$('main').addEventListener('click',ev=>{const t=ev.target.closest('button');if(t?.id==='ag-copy')navigator.clipboard.writeText(agendaLink()).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'))});
 
+// aba de eventos externos (admin)
+function vExt(){
+  const t0=fd(today),all=Object.entries(S.ext).map(([id,x])=>({id,...x}));
+  const up=all.filter(x=>(x.end||x.date||'')>=t0).sort(agSort),past=all.filter(x=>(x.end||x.date||'')<t0).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20);
+  const row=x=>'<button class="prow" data-ext="'+x.id+'"><span class="pn">'+esc(x.title)+'<small>'+esc([brDate(x.date)+(x.end&&x.end!==x.date?' a '+brDate(x.end):''),x.time,x.host,x.place].filter(Boolean).join(' · '))+'</small></span></button>';
+  return '<p class="note">Eventos de outras igrejas que você quer divulgar. Eles aparecem na agenda dos membros com o nome da igreja que organiza.</p><div class="actions"><button class="btn pri" id="ext-add">+ Evento externo</button><button class="btn" id="ag-copy">Copiar link da agenda</button></div>'+
+   (up.length?'<h3 class="sec">Próximos</h3>'+up.map(row).join(''):'<div class="empty"><b>Nenhum evento externo programado</b>Toque em + Evento externo para divulgar um congresso, culto ou conferência de outra igreja.</div>')+
+   (past.length?'<h3 class="sec">Já passaram</h3>'+past.map(row).join(''):'');
+}
+function editExt(id){
+  const x=id?Object.assign({},S.ext[id]):{title:'',host:'',date:fd(today),end:'',time:'',place:'',info:'',link:''};
+  let confirmDel=false;
+  const draw=()=>{
+    shell(id?x.title:'Novo evento externo','Divulgação na agenda',
+     fld('x-t','Nome do evento',x.title,' placeholder="Ex.: Congresso de jovens"')+fld('x-h','Igreja que organiza',x.host,' placeholder="Ex.: IPR Cambé"')+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('x-d','Data',x.date,' type="date"')+'</div><div>'+fld('x-e','Até (se durar mais de um dia)',x.end,' type="date"')+'</div></div>'+
+     fld('x-hr','Horário',x.time,' placeholder="19h30"')+fld('x-p','Local / endereço',x.place,' placeholder="Rua, número, cidade"')+
+     '<label class="f" for="x-i">Descrição (opcional)</label><textarea class="i" id="x-i" style="min-height:70px" placeholder="Preletor, inscrições, valor…">'+esc(x.info)+'</textarea>'+
+     fld('x-l','Link (inscrição, Instagram, mapa)',x.link,' type="url" placeholder="https://"')+
+     '<div class="foot">'+(id?'<button class="btn dan" id="x-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="x-ok">Salvar</button></div>');
+    const grab=()=>{x.title=val('x-t');x.host=val('x-h');x.date=val('x-d');x.end=val('x-e');x.time=val('x-hr');x.place=val('x-p');x.info=val('x-i');x.link=val('x-l')};
+    $('x-ok').onclick=()=>{grab();if(!x.title)return toast('Digite o nome do evento.');if(!x.date)return toast('Escolha a data.');if(x.end&&x.end<x.date)x.end='';if(x.link&&!okUrl(x.link))return toast('O link precisa começar com https://');write('ext',id||uid('x'),x);closeSheet();render();schedPub();toast('Evento salvo e enviado para a agenda.')};
+    if($('x-del'))$('x-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('ext',id,null);closeSheet();render();schedPub();toast('Evento apagado.')};
+  };
+  openSheet=null;draw();
+}
+$('main').addEventListener('click',ev=>{const t=ev.target.closest('button');if(!t)return;
+  if(t.id==='ag-copy')return navigator.clipboard.writeText(agendaLink()).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'));
+  if(t.id==='ext-add')return editExt(null);
+  if(t.dataset.ext)return editExt(t.dataset.ext);
+});
+
+// página pública
 function bootAgenda(){
   document.body.classList.add('vol','agenda');document.querySelector('.brand b').textContent='Agenda';document.title='Agenda VI IPR Londrina';
   const fs=fbInit();if(!fs)return;
   $('main').innerHTML='<div class="empty"><b>Carregando a programação…</b></div>';
-  let A=null;let ch=(()=>{try{return localStorage.getItem('ag-ch')||'ALL'}catch(e){return 'ALL'}})();
+  const ls=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},ss=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+  let A=null,ch=ls('ag-ch','ALL'),view=ls('ag-v','sem'),wk=0,mo=0,sel='';
+  const t0=fd(today);
+  const onDay=(x,d)=>x.date===d||(x.end&&x.date<=d&&x.end>=d);
+  const filt=()=>A.filter(x=>ch==='ALL'||x.church===ch);
+  const item=(x,d)=>{const dt=pd(d||x.date);return '<div class="agr'+((d||x.date)===t0?' hoje':'')+'"><div class="agd '+esc(x.type)+'"><b>'+dd(d||x.date)+'</b><span>'+WD[dt.getDay()].slice(0,3)+'</span></div><div class="agt"><b>'+esc(x.title)+'</b><small>'+esc([x.time,x.church==='EXT'?(x.host||'Outra igreja'):(CH[x.church]||x.church)].filter(Boolean).join(' · '))+'</small>'+(x.end&&x.end!==x.date?'<small>De '+dd(x.date)+'/'+mm(x.date)+' a '+dd(x.end)+'/'+mm(x.end)+'</small>':'')+(x.place?'<small>📍 '+esc(x.place)+'</small>':'')+(x.info?'<small>'+esc(x.info)+'</small>':'')+(x.link&&/^https:\/\//i.test(x.link)?'<a class="aglk" href="'+esc(x.link)+'" target="_blank" rel="noopener">Mais informações</a>':'')+'</div>'+(x.church==='EXT'?'<span class="tag ext">Convite</span>':x.tag?'<span class="tag">'+esc(x.tag)+'</span>':'')+'</div>'};
+  const weekView=()=>{
+    const s=new Date(today.getFullYear(),today.getMonth(),today.getDate()-today.getDay()+7*wk),days=[...Array(7)].map((_,i)=>fd(new Date(s.getFullYear(),s.getMonth(),s.getDate()+i)));
+    const its=filt(),body=days.map(d=>its.filter(x=>onDay(x,d)).map(x=>item(x,d)).join('')).join('');
+    return '<div class="agnav"><button data-agw="-1" aria-label="Semana anterior">‹</button><b>'+(wk===0?'Esta semana':wk===1?'Próxima semana':wk===-1?'Semana passada':'Semana')+'<small>'+dd(days[0])+'/'+mm(days[0])+' a '+dd(days[6])+'/'+mm(days[6])+'</small></b><button data-agw="1" aria-label="Próxima semana">›</button></div>'+
+      (body||'<div class="empty"><b>Nenhum evento nesta semana</b></div>');
+  };
+  const monthView=()=>{
+    const f=new Date(today.getFullYear(),today.getMonth()+mo,1),ym=fd(f).slice(0,7),n=new Date(f.getFullYear(),f.getMonth()+1,0).getDate(),its=filt();
+    let cells='';for(let i=0;i<f.getDay();i++)cells+='<span></span>';
+    for(let i=1;i<=n;i++){const d=ym+'-'+String(i).padStart(2,'0'),xs=its.filter(x=>onDay(x,d));cells+='<button class="agc'+(d===t0?' hoje':'')+(d===sel?' sel':'')+(xs.length?' tem':'')+'" data-agd="'+d+'" aria-label="'+i+', '+xs.length+' evento(s)"><b>'+i+'</b><i>'+xs.slice(0,3).map(x=>'<em class="'+esc(x.type)+'"></em>').join('')+'</i></button>'}
+    const daySel=sel&&sel.startsWith(ym);
+    const list=daySel?its.filter(x=>onDay(x,sel)).map(x=>item(x,sel)):its.filter(x=>x.date.startsWith(ym)||(x.end&&x.date<ym+'-01'&&x.end>=ym+'-01')).map(x=>item(x));
+    return '<div class="agnav"><button data-agm="-1" aria-label="Mês anterior">‹</button><b>'+MO[f.getMonth()]+' '+f.getFullYear()+'</b><button data-agm="1" aria-label="Próximo mês">›</button></div>'+
+      '<div class="agcal">'+['D','S','T','Q','Q','S','S'].map(w=>'<span class="agw">'+w+'</span>').join('')+cells+'</div>'+
+      (daySel?'<h3 class="sec">'+dd(sel)+'/'+mm(sel)+' · '+WD[pd(sel).getDay()]+' · <button class="lnk" data-agd="">ver o mês todo</button></h3>':'<h3 class="sec">Todos os eventos do mês</h3>')+
+      (list.length?list.join(''):'<div class="empty"><b>Nenhum evento '+(daySel?'neste dia':'neste mês')+'</b></div>');
+  };
   const draw=()=>{
     if(!A){$('main').innerHTML='<div class="empty"><b>Agenda indisponível</b>Tente de novo mais tarde.</div>';return}
-    const t0=fd(today),its=A.filter(x=>x.date>=t0&&(ch==='ALL'||x.church===ch));
-    const months={};for(const x of its)(months[x.date.slice(0,7)]=months[x.date.slice(0,7)]||[]).push(x);
-    $('main').innerHTML='<div class="vh"><h1>Programação</h1><p>Cultos, estudos e eventos da VI IPR Londrina.</p></div>'+
-     '<div class="seg2">'+[['ALL','Todas'],['DR','Del Rey'],['GP','Guilherme Pires']].map(([k,l])=>'<button data-agc="'+k+'" aria-pressed="'+(ch===k)+'">'+l+'</button>').join('')+'</div>'+
-     (its.length?Object.entries(months).map(([ym,xs])=>'<h3 class="sec">'+MO[+ym.slice(5)-1]+' '+ym.slice(0,4)+'</h3>'+xs.map(x=>{const d=pd(x.date);return '<div class="agr'+(x.date===t0?' hoje':'')+'"><div class="agd '+esc(x.type)+'"><b>'+dd(x.date)+'</b><span>'+WD[d.getDay()].slice(0,3)+'</span></div><div class="agt"><b>'+esc(x.title)+'</b><small>'+esc([x.time,CH[x.church]||x.church].filter(Boolean).join(' · '))+'</small>'+(x.info?'<small>'+esc(x.info)+'</small>':'')+'</div>'+(x.tag?'<span class="tag">'+esc(x.tag)+'</span>':'')+'</div>'}).join('')).join('')
-      :'<div class="empty"><b>Nenhum evento programado</b>A programação dos próximos meses aparece aqui.</div>')+
+    $('main').innerHTML='<div class="vh"><h1>Programação</h1><p>Cultos, estudos e eventos da VI IPR Londrina e convites de outras igrejas.</p></div>'+
+     '<div class="seg2">'+[['sem','Semanal'],['mes','Mensal']].map(([k,l])=>'<button data-agv="'+k+'" aria-pressed="'+(view===k)+'">'+l+'</button>').join('')+'</div>'+
+     '<div class="chips hs" style="margin-bottom:12px">'+[['ALL','Todas'],['DR','Del Rey'],['GP','Guilherme Pires'],['EXT','Outras igrejas']].map(([k,l])=>'<button class="chip" data-agc="'+k+'" aria-pressed="'+(ch===k)+'">'+l+'</button>').join('')+'</div>'+
+     (view==='sem'?weekView():monthView())+
      '<p class="note" style="margin-top:22px;text-align:center">Dica: no iPhone, toque em Compartilhar e em "Adicionar à Tela de Início" para ter a agenda sempre à mão.</p>';
   };
-  $('main').addEventListener('click',ev=>{const b=ev.target.closest('[data-agc]');if(!b)return;ch=b.dataset.agc;try{localStorage.setItem('ag-ch',ch)}catch(e){}draw()});
+  $('main').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+    if(d.agc){ch=d.agc;ss('ag-ch',ch)}else if(d.agv){view=d.agv;ss('ag-v',view)}else if(d.agw)wk+=+d.agw;else if(d.agm){mo+=+d.agm;sel=''}else if('agd' in d)sel=d.agd===sel?'':d.agd;else return;draw()});
   const tm=setTimeout(()=>{if(!A)$('main').innerHTML='<div class="empty"><b>Ainda carregando…</b>Verifique a internet.</div>'},10000);
   fs.doc('pub/'+AG_ID).onSnapshot(s=>{clearTimeout(tm);A=s.exists?(s.data().items||[]):null;draw()},()=>{clearTimeout(tm);A=null;draw()});
 }
@@ -1046,7 +1104,7 @@ function importSheet(){
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs','fin'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
