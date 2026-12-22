@@ -889,9 +889,9 @@ $('main').addEventListener('input',ev=>{const id=ev.target.id;if(ui.tab!=='igrej
 // ---------- financeiro ----------
 S.fin={};S.acl={};
 let lim=null; // null = admin; objeto de acessos = responsável
-const FT={dizimo:'Dízimo',oferta:'Oferta',conta:'Conta a pagar'};
+const FT={dizimo:'Dízimo',oferta:'Oferta',entrada:'Outras entradas',conta:'Saída'};
 const FPAY=['Pix','Dinheiro','Cartão','Transferência','Boleto'];
-const FCAT=['Aluguel','Água','Luz','Internet e telefone','Manutenção','Limpeza','Missões e ofertas especiais','Ajuda social','Material e eventos','Impostos e taxas','Outros'];
+const FCAT=['Contas fixas','Reformas','Manutenções','Diaconia','Combustível','Ajuda de custo','Auxílio pastoral','Outros'];
 const brl=c=>(c<0?'-':'')+'R$ '+(Math.abs(c)/100).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
 const parseBRL=s=>{s=String(s||'').replace(/[^\d,.-]/g,'');if(!s)return 0;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const v=Math.round(parseFloat(s)*100);return isFinite(v)?v:0};
 const finChurches=()=>modCh('fin');
@@ -899,69 +899,131 @@ function subFin(){subColl('fin');if(!lim&&db&&!subOn.acl){subOn.acl=1;db.collect
 const finAll=()=>Object.entries(S.fin).map(([id,f])=>({id,...f})).filter(f=>finChurches().includes(f.church)&&(ui.church==='ALL'||f.church===ui.church));
 const isOut=f=>f.type==='conta';
 const finDate=f=>f.type==='conta'?(f.paid?(f.paidAt||f.due):f.due):f.date;
+const finTitle=f=>f.type==='conta'?(f.desc||f.cat||'Saída'):f.type==='entrada'?(f.desc||'Outra entrada'):(f.name||(f.type==='oferta'?'Oferta':'Dízimo'));
+const OLDCAT={'Aluguel':'Contas fixas','Água':'Contas fixas','Luz':'Contas fixas','Internet e telefone':'Contas fixas','Impostos e taxas':'Contas fixas','Manutenção':'Manutenções','Limpeza':'Manutenções','Ajuda social':'Diaconia'};
+const outCat=f=>FCAT.includes(f.cat)?f.cat:(OLDCAT[f.cat]||'Outros');
+const ATT_MAX=1000000;
 
 function vFin(){
   subFin();
   const ym=ui.ym,all=finAll(),t0=fd(today);
   const mon=all.filter(f=>(finDate(f)||'').startsWith(ym));
   const sum=a=>a.reduce((s,f)=>s+(+f.amount||0),0);
-  const diz=mon.filter(f=>f.type==='dizimo'),ofe=mon.filter(f=>f.type==='oferta'),paid=mon.filter(f=>f.type==='conta'&&f.paid);
-  const ent=sum(diz)+sum(ofe),sai=sum(paid);
-  const pend=all.filter(f=>f.type==='conta'&&!f.paid).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
+  const ins=mon.filter(f=>!isOut(f)),paid=mon.filter(f=>isOut(f)&&f.paid);
+  const ent=sum(ins),sai=sum(paid);
+  const pend=all.filter(f=>isOut(f)&&!f.paid).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
   const late=pend.filter(f=>f.due&&f.due<t0),soon=pend.filter(f=>f.due>=t0&&f.due<=fd(new Date(today.getFullYear(),today.getMonth(),today.getDate()+15)));
   const flt=ui.ff||'';
-  const list=mon.filter(f=>!flt||f.type===flt).sort((a,b)=>(finDate(b)||'').localeCompare(finDate(a)||''));
-  const row=f=>'<button class="prow" data-fin="'+f.id+'"><span class="pn">'+esc(f.type==='conta'?(f.desc||f.cat||'Conta'):(f.name||(f.type==='oferta'?'Oferta':'Dízimo')))+'<small>'+esc([brDate(finDate(f)),FT[f.type]+(f.type==='conta'&&f.cat?' · '+f.cat:''),f.type!=='conta'&&f.pay,ui.church==='ALL'&&f.church,f.type==='conta'&&(f.paid?'paga':'vence '+brDate(f.due))].filter(Boolean).join(' · '))+'</small></span><b class="amt'+(isOut(f)?' out':'')+'">'+(isOut(f)?'- ':'')+brl(+f.amount||0)+'</b></button>';
+  const list=mon.filter(f=>!flt||(flt==='in'?!isOut(f):flt==='out'?isOut(f):f.type===flt)).sort((a,b)=>(finDate(b)||'').localeCompare(finDate(a)||''));
+  const row=f=>'<button class="prow" data-fin="'+f.id+'"><span class="pn">'+esc(finTitle(f))+((f.att||[]).length?' 📎':'')+'<small>'+esc([brDate(finDate(f)),isOut(f)?(f.cat||'Saída'):FT[f.type],!isOut(f)&&f.pay,ui.church==='ALL'&&f.church,isOut(f)&&(f.paid?'paga':'vence '+brDate(f.due))].filter(Boolean).join(' · '))+'</small></span><b class="amt'+(isOut(f)?' out':'')+'">'+(isOut(f)?'- ':'')+brl(+f.amount||0)+'</b></button>';
+  const byT=t=>sum(ins.filter(f=>f.type===t));
+  const cats={};for(const f of paid){const c=outCat(f);cats[c]=(cats[c]||0)+(+f.amount||0)}
   const yr=ym.slice(0,4),giv={};for(const f of all)if(f.type==='dizimo'&&(f.date||'').startsWith(yr)&&f.name){const k=f.name.trim();giv[k]=(giv[k]||0)+(+f.amount||0)}
   return ''+
-   '<div class="actions"><button class="btn pri" id="fin-diz">+ Dízimo</button><button class="btn pri" id="fin-ofe">+ Oferta</button><button class="btn" id="fin-con">+ Conta a pagar</button><button class="btn" id="fin-rep">Copiar relatório</button></div>'+
-   '<div class="kpis">'+[[brl(ent),'entradas no mês','Dízimos '+brl(sum(diz))+' · Ofertas '+brl(sum(ofe))],[brl(sai),'contas pagas no mês',paid.length+' conta(s)'],[brl(ent-sai),'saldo do mês',''],[brl(sum(pend)),'a pagar (em aberto)',pend.length+' conta(s)'+(late.length?' · '+late.length+' atrasada(s)':'')]].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
-   (late.length||soon.length?'<h3 class="sec">Contas para pagar</h3>'+late.map(f=>'<div class="al r"><button class="alb" data-fin="'+f.id+'"><b>Atrasada: '+esc(f.desc||f.cat||'Conta')+' · '+brl(+f.amount||0)+'</b><span>Venceu em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join('')+soon.map(f=>'<div class="al"><button class="alb" data-fin="'+f.id+'"><b>'+esc(f.desc||f.cat||'Conta')+' · '+brl(+f.amount||0)+'</b><span>Vence em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join(''):'')+
-   '<h3 class="sec">Lançamentos de '+MO[+ym.slice(5)-1]+'</h3><div class="chips hs" style="margin-bottom:12px">'+[['','Todos'],['dizimo','Dízimos'],['oferta','Ofertas'],['conta','Contas']].map(([k,l])=>'<button class="chip" data-ff="'+k+'" aria-pressed="'+(flt===k)+'">'+l+'</button>').join('')+'</div>'+
-   (list.length?list.map(row).join(''):'<div class="empty"><b>Nenhum lançamento neste mês</b>Use os botões acima para registrar dízimos, ofertas e contas.</div>')+
+   '<div class="actions"><button class="btn pri" id="fin-in">+ Entrada</button><button class="btn pri" id="fin-out">+ Saída</button><button class="btn" id="fin-rep">Copiar relatório</button></div>'+
+   '<div class="kpis">'+[[brl(ent),'entradas no mês','Dízimos '+brl(byT('dizimo'))+' · Ofertas '+brl(byT('oferta'))+' · Outras '+brl(byT('entrada'))],[brl(sai),'saídas no mês',paid.length+' pagamento(s)'],[brl(ent-sai),'saldo do mês',''],[brl(sum(pend)),'a pagar (em aberto)',pend.length+' conta(s)'+(late.length?' · '+late.length+' atrasada(s)':'')]].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
+   (Object.keys(cats).length?'<details class="ri" style="margin-bottom:12px"><summary>Saídas por categoria</summary>'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class="tm"><span style="text-transform:none;font-size:14px;color:var(--ink);font-weight:600">'+esc(n)+'</span><b>'+brl(v)+'</b></div>').join('')+'</details>':'')+
+   (late.length||soon.length?'<h3 class="sec">Contas para pagar</h3>'+late.map(f=>'<div class="al r"><button class="alb" data-fin="'+f.id+'"><b>Atrasada: '+esc(finTitle(f))+' · '+brl(+f.amount||0)+'</b><span>Venceu em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join('')+soon.map(f=>'<div class="al"><button class="alb" data-fin="'+f.id+'"><b>'+esc(finTitle(f))+' · '+brl(+f.amount||0)+'</b><span>Vence em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join(''):'')+
+   '<h3 class="sec">Lançamentos de '+MO[+ym.slice(5)-1]+'</h3><div class="chips hs" style="margin-bottom:12px">'+[['','Todos'],['in','Entradas'],['out','Saídas'],['dizimo','Dízimos'],['oferta','Ofertas']].map(([k,l])=>'<button class="chip" data-ff="'+k+'" aria-pressed="'+(flt===k)+'">'+l+'</button>').join('')+'</div>'+
+   (list.length?list.map(row).join(''):'<div class="empty"><b>Nenhum lançamento neste mês</b>Use os botões acima para registrar entradas e saídas.</div>')+
    (Object.keys(giv).length?'<details class="ri" style="margin-top:16px"><summary>Dízimos por pessoa em '+yr+'</summary>'+Object.entries(giv).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class="tm"><span style="text-transform:none;font-size:14px;color:var(--ink);font-weight:600">'+esc(n)+'</span><b>'+brl(v)+'</b></div>').join('')+'</details>':'')+
-   '<p class="note" style="margin-top:16px">Os lançamentos com nome são dados sensíveis: só a coordenação e os tesoureiros autorizados veem esta área.</p>';
+   '<p class="note" style="margin-top:16px">Os lançamentos com nome e os comprovantes são dados sensíveis: só a coordenação e os tesoureiros autorizados veem esta área.</p>';
 }
 function finReport(){
   const ym=ui.ym,all=finAll(),sum=a=>a.reduce((s,f)=>s+(+f.amount||0),0);
-  let t='Relatório financeiro · '+MO[+ym.slice(5)-1]+' '+ym.slice(0,4)+'\nVI IPR Londrina\n';
+  let t='Relatório financeiro · '+MO[+ym.slice(5)-1]+' '+ym.slice(0,4)+'\nGestão 6ª IPR Londrina\n';
   for(const ch of (ui.church==='ALL'?finChurches():[ui.church])){
     const m=all.filter(f=>f.church===ch&&(finDate(f)||'').startsWith(ym));
-    const d=sum(m.filter(f=>f.type==='dizimo')),o=sum(m.filter(f=>f.type==='oferta')),p=m.filter(f=>f.type==='conta'&&f.paid);
-    const cats={};for(const f of p){const c=f.cat||'Outros';cats[c]=(cats[c]||0)+(+f.amount||0)}
-    const ab=all.filter(f=>f.church===ch&&f.type==='conta'&&!f.paid);
-    t+='\n'+CH[ch]+'\nDízimos: '+brl(d)+'\nOfertas: '+brl(o)+'\nTotal de entradas: '+brl(d+o)+'\nSaídas (contas pagas): '+brl(sum(p))+(Object.keys(cats).length?'\n'+Object.entries(cats).map(([c,v])=>'  • '+c+': '+brl(v)).join('\n'):'')+'\nSaldo do mês: '+brl(d+o-sum(p))+'\nContas em aberto: '+brl(sum(ab))+' ('+ab.length+')\n';
+    const d=sum(m.filter(f=>f.type==='dizimo')),o=sum(m.filter(f=>f.type==='oferta')),x=sum(m.filter(f=>f.type==='entrada')),p=m.filter(f=>isOut(f)&&f.paid);
+    const cats={};for(const f of p){const c=outCat(f);cats[c]=(cats[c]||0)+(+f.amount||0)}
+    const ab=all.filter(f=>f.church===ch&&isOut(f)&&!f.paid);
+    t+='\n'+CH[ch]+'\nENTRADAS\n  • Dízimos: '+brl(d)+'\n  • Ofertas: '+brl(o)+'\n  • Outras: '+brl(x)+'\nTotal de entradas: '+brl(d+o+x)+'\nSAÍDAS'+(Object.keys(cats).length?'\n'+FCAT.filter(c=>cats[c]).map(c=>'  • '+c+': '+brl(cats[c])).join('\n'):'')+'\nTotal de saídas: '+brl(sum(p))+'\nSaldo do mês: '+brl(d+o+x-sum(p))+'\nContas em aberto: '+brl(sum(ab))+' ('+ab.length+')\n';
   }
   return t;
 }
+// comprovantes: foto (comprimida) ou PDF guardados na coleção finatt; links do Drive ficam no próprio lançamento
+function readData(file){return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)})}
+async function shrinkImg(file){
+  const url=URL.createObjectURL(file);
+  try{const im=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url});
+    let side=1600,q=.72,out='';
+    for(let k=0;k<8;k++){const s=Math.min(1,side/Math.max(im.naturalWidth,im.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*s);c.height=Math.round(im.naturalHeight*s);
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);
+      if(out.length<=ATT_MAX*.8)return out;side*=.8;q=Math.max(.45,q-.07)}
+    return out.length<=ATT_MAX?out:null}
+  finally{URL.revokeObjectURL(url)}
+}
+function dataBlob(d){const [h,b]=d.split(',');const bin=atob(b);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:(h.match(/data:([^;]+)/)||[])[1]||'application/octet-stream'})}
+async function openAtt(a,pendData,back){
+  if(a.k==='link'){window.open(a.u,'_blank','noopener');return}
+  let d=pendData;
+  if(!d){toast('Abrindo comprovante…');try{const s=await db.doc('finatt/'+a.id).get();d=s.exists?s.data().data:null}catch(e){d=null}}
+  if(!d)return toast('Não consegui abrir este comprovante.');
+  const u=URL.createObjectURL(dataBlob(d));
+  shell(a.n||'Comprovante','Comprovante',(a.k==='img'?'<img src="'+u+'" alt="" style="width:100%;border-radius:12px;border:1px solid var(--line)">':'<p class="note">Arquivo PDF.</p>')+
+    '<div class="foot"><a class="btn" href="'+u+'" download="'+esc(a.n||'comprovante')+'">Baixar</a><a class="btn pri" href="'+u+'" target="_blank" rel="noopener">Abrir</a>'+(back?'<button class="btn" id="att-back">Voltar</button>':'')+'</div>');
+  openSheet=null;if(back&&$('att-back'))$('att-back').onclick=back;
+}
 function editFin(id,type){
-  const f=id?Object.assign({},S.fin[id]):{type,church:ui.church==='ALL'?finChurches()[0]:ui.church,date:fd(today),amount:0,name:'',pay:'Pix',desc:'',cat:'',due:fd(today),paid:false,paidAt:'',obs:''};
+  const f=id?JSON.parse(JSON.stringify(S.fin[id])):{type,church:ui.church==='ALL'?finChurches()[0]:ui.church,date:fd(today),amount:0,name:'',pay:'Pix',desc:'',cat:type==='conta'?'Contas fixas':'',due:fd(today),paid:type==='conta',paidAt:fd(today),obs:'',att:[]};
+  if(!f.att)f.att=[];
   if(!finChurches().includes(f.church))f.church=finChurches()[0];
+  const fid=id||uid('f'),oldAtt=(f.att||[]).filter(a=>a.k!=='link').map(a=>a.id),oldCh=f.church,pend={};
   const names=[...new Set([...Object.values(S.fin).map(x=>x.name).filter(Boolean),...(lim?[]:Object.values(S.people).map(p=>p.name))])].sort((a,b)=>norm(a).localeCompare(norm(b)));
-  let confirmDel=false,rep=1;
+  let confirmDel=false,rep=1,addLink=false,busy=false;
   const draw=()=>{
     const c=f.type==='conta';
-    shell(id?(FT[f.type]+' · '+brl(+f.amount||0)):('Novo: '+FT[f.type]),'Financeiro',
+    const cats=FCAT.includes(f.cat)||!f.cat?FCAT:[...FCAT,f.cat];
+    shell(id?(finTitle(f)+' · '+brl(+f.amount||0)):(c?'Nova saída':'Nova entrada'),'Financeiro',
      '<label class="f" for="f-c">Igreja</label><select class="i" id="f-c">'+finChurches().map(k=>'<option value="'+k+'"'+(f.church===k?' selected':'')+'>'+CH[k]+'</option>').join('')+'</select>'+
+     (c?'':'<label class="f" for="f-t">Tipo de entrada</label><select class="i" id="f-t">'+['dizimo','oferta','entrada'].map(k=>'<option value="'+k+'"'+(f.type===k?' selected':'')+'>'+FT[k]+'</option>').join('')+'</select>')+
      fld('f-v','Valor (R$)',f.amount?(f.amount/100).toFixed(2).replace('.',','):'',' inputmode="decimal" placeholder="0,00"')+
-     (c?fld('f-d','Descrição',f.desc,' placeholder="Ex.: Conta de luz, aluguel"')+
-        '<label class="f" for="f-k">Categoria</label><select class="i" id="f-k">'+FCAT.map(k=>'<option'+(f.cat===k?' selected':'')+'>'+k+'</option>').join('')+'</select>'+
-        fld('f-due','Vencimento',f.due,' type="date"')+
-        '<label class="ckl"><input type="checkbox" id="f-pd"'+(f.paid?' checked':'')+'> Já foi paga</label>'+(f.paid?fld('f-pa','Data do pagamento',f.paidAt||fd(today),' type="date"'):'')+
-        (id?'':'<label class="f" for="f-r">Repetir todo mês</label><select class="i" id="f-r">'+[1,3,6,12].map(n=>'<option value="'+n+'"'+(rep===n?' selected':'')+'>'+(n===1?'Não repetir':'Por '+n+' meses')+'</option>').join('')+'</select>')
-       :fld('f-n','Nome de quem '+(f.type==='dizimo'?'dizimou':'ofertou')+(f.type==='oferta'?' (opcional)':''),f.name,' list="f-nl" autocomplete="off"')+'<datalist id="f-nl">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
+     (c?'<label class="f" for="f-k">Categoria</label><select class="i" id="f-k">'+cats.map(k=>'<option'+(f.cat===k?' selected':'')+'>'+esc(k)+'</option>').join('')+'</select>'+
+        fld('f-d','Descrição',f.desc,' placeholder="Ex.: Conta de luz, gasolina da van"')+
+        '<label class="ckl"><input type="checkbox" id="f-pd"'+(f.paid?' checked':'')+'> Já foi paga</label>'+
+        (f.paid?fld('f-pa','Data do pagamento',f.paidAt||fd(today),' type="date"'):fld('f-due','Vencimento',f.due,' type="date"')+
+          (id?'':'<label class="f" for="f-r">Repetir todo mês</label><select class="i" id="f-r">'+[1,3,6,12].map(n=>'<option value="'+n+'"'+(rep===n?' selected':'')+'>'+(n===1?'Não repetir':'Por '+n+' meses')+'</option>').join('')+'</select>'))
+       :(f.type==='entrada'?fld('f-d','De onde veio',f.desc,' placeholder="Ex.: Cantina, bazar, doação"'):'')+
+        fld('f-n',f.type==='dizimo'?'Nome de quem dizimou':f.type==='oferta'?'Nome de quem ofertou (opcional)':'Nome (opcional)',f.name,' list="f-nl" autocomplete="off"')+'<datalist id="f-nl">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
         '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div>'+fld('f-dt','Data',f.date,' type="date"')+'</div><div><label class="f" for="f-p">Forma</label><select class="i" id="f-p">'+FPAY.map(k=>'<option'+(f.pay===k?' selected':'')+'>'+k+'</option>').join('')+'</select></div></div>')+
      '<label class="f" for="f-o">Observação</label><input class="i" id="f-o" value="'+esc(f.obs||'')+'">'+
+     '<label class="f">Notas fiscais, recibos e outros</label>'+
+     (f.att.length?f.att.map((a,i)=>'<div class="drow"><button class="dopen" data-atto="'+i+'"><b>'+(a.k==='img'?'🖼️ ':a.k==='pdf'?'📄 ':'🔗 ')+esc(a.n||'Comprovante')+'</b><small>'+(a.k==='link'?'Link':a.k==='img'?'Foto':'PDF')+(pend[a.id]?' · será enviado ao salvar':'')+'</small></button><button class="btn sm dan" data-attx="'+i+'">Tirar</button></div>').join(''):'<p class="note">Nenhum comprovante anexado.</p>')+
+     (addLink?fld('f-ln','Nome do comprovante','',' placeholder="Ex.: Nota fiscal"')+fld('f-lu','Link do Google Drive','',' type="url" placeholder="https://drive.google.com/…"')+'<div class="foot" style="margin-top:6px"><button class="btn sm pri" id="f-lok">Adicionar link</button></div>'
+       :'<div class="actions" style="margin-top:6px"><label class="btn" for="f-file">📎 Foto ou PDF</label><button class="btn" id="f-lnk">+ Link do Drive</button></div><input type="file" id="f-file" accept="image/*,application/pdf" hidden>'+
+        '<p class="note">Fotos são reduzidas automaticamente. PDF até 700 KB; arquivos maiores, salve no Google Drive e use o link.</p>')+
      '<div class="foot">'+(id?'<button class="btn dan" id="f-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="f-ok">Salvar</button></div>');
     const grab=()=>{f.church=val('f-c');f.amount=parseBRL(val('f-v'));f.obs=val('f-o');
-      if(c){f.desc=val('f-d');f.cat=val('f-k');f.due=val('f-due');f.paid=$('f-pd').checked;f.paidAt=f.paid?(val('f-pa')||f.paidAt||fd(today)):'';if($('f-r'))rep=+$('f-r').value}
-      else{f.name=val('f-n');f.date=val('f-dt');f.pay=val('f-p')}};
-    if($('f-pd'))$('f-pd').onchange=()=>{grab();draw()};
-    $('f-ok').onclick=()=>{grab();if(!f.amount||f.amount<=0)return toast('Digite o valor.');if(f.type==='dizimo'&&!f.name)return toast('Digite o nome de quem dizimou.');if(c&&!f.due)return toast('Escolha o vencimento.');
-      if(!id&&c&&rep>1){const d0=pd(f.due);for(let i=0;i<rep;i++){const d=new Date(d0.getFullYear(),d0.getMonth()+i,Math.min(d0.getDate(),28));write('fin',uid('f'),Object.assign({},f,{due:i?fd(d):f.due,paid:i?false:f.paid,paidAt:i?'':f.paidAt}))}toast(rep+' contas criadas.')}
-      else{write('fin',id||uid('f'),f);toast('Lançamento salvo.')}
+      if(c){f.desc=val('f-d');f.cat=val('f-k');f.paid=$('f-pd').checked;if($('f-pa')){f.paidAt=val('f-pa')||fd(today);f.due=f.due||f.paidAt}if($('f-due'))f.due=val('f-due');if($('f-r'))rep=+$('f-r').value}
+      else{if($('f-t'))f.type=val('f-t');f.name=val('f-n');f.date=val('f-dt');f.pay=val('f-p');if($('f-d'))f.desc=val('f-d')}};
+    if($('f-pd'))$('f-pd').onchange=()=>{grab();if(f.paid&&!f.paidAt)f.paidAt=fd(today);draw()};
+    if($('f-t'))$('f-t').onchange=()=>{grab();draw()};
+    if($('f-lnk'))$('f-lnk').onclick=()=>{grab();addLink=true;draw()};
+    if($('f-lok'))$('f-lok').onclick=()=>{const u=val('f-lu');if(!okUrl(u))return toast('Cole um link que comece com https://');const n=val('f-ln')||'Comprovante';grab();f.att.push({id:uid('a'),n,k:'link',u});addLink=false;draw()};
+    if($('f-file'))$('f-file').onchange=async e=>{const file=e.target.files[0];if(!file)return;grab();
+      if(!db)return toast('Os comprovantes só funcionam com o app conectado.');
+      const isPdf=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name),isImg=/^image\//.test(file.type);
+      if(!isPdf&&!isImg)return toast('Escolha uma foto ou um PDF.');
+      toast('Preparando o arquivo…');
+      let d=null;try{d=isPdf?await readData(file):await shrinkImg(file)}catch(err){d=null}
+      if(!d)return toast(isImg?'Não consegui ler esta foto. Tente tirar a foto de novo.':'Não consegui ler o arquivo.');
+      if(d.length>ATT_MAX)return toast('O PDF é grande demais. Salve no Google Drive e use "+ Link do Drive".');
+      const a={id:uid('a'),n:(file.name||'comprovante').replace(/\.[^.]+$/,'')||'Comprovante',k:isPdf?'pdf':'img'};pend[a.id]=d;f.att.push(a);draw()};
+    for(const b of document.querySelectorAll('[data-attx]'))b.onclick=()=>{grab();const a=f.att.splice(+b.dataset.attx,1)[0];if(a)delete pend[a.id];draw()};
+    for(const b of document.querySelectorAll('[data-atto]'))b.onclick=()=>{grab();openAtt(f.att[+b.dataset.atto],pend[f.att[+b.dataset.atto].id],draw)};
+    $('f-ok').onclick=async()=>{if(busy)return;grab();if(!f.amount||f.amount<=0)return toast('Digite o valor.');if(f.type==='dizimo'&&!f.name)return toast('Digite o nome de quem dizimou.');if(c&&!f.paid&&!f.due)return toast('Escolha o vencimento.');
+      if(c&&f.paid){f.paidAt=f.paidAt||fd(today);if(!f.due)f.due=f.paidAt}if(!c){delete f.cat;delete f.due;delete f.paid;delete f.paidAt}
+      busy=true;$('f-ok').textContent='Salvando…';
+      try{
+        const now=f.att.filter(a=>a.k!=='link').map(a=>a.id);
+        for(const a of f.att)if(pend[a.id])await db.doc('finatt/'+a.id).set({church:f.church,fin:fid,n:a.n,k:a.k,data:pend[a.id],at:Date.now()});
+        for(const aid of oldAtt)if(!now.includes(aid))await db.doc('finatt/'+aid).delete().catch(()=>{});
+        if(f.church!==oldCh)for(const aid of oldAtt)if(now.includes(aid))await db.doc('finatt/'+aid).update({church:f.church}).catch(()=>{});
+      }catch(e){busy=false;$('f-ok').textContent='Salvar';return toast('Não consegui enviar o comprovante. Tente de novo.')}
+      if(!id&&c&&!f.paid&&rep>1){const d0=pd(f.due);for(let i=0;i<rep;i++){const d=new Date(d0.getFullYear(),d0.getMonth()+i,Math.min(d0.getDate(),28));write('fin',i?uid('f'):fid,Object.assign({},f,{due:i?fd(d):f.due,att:i?[]:f.att}))}toast(rep+' contas criadas.')}
+      else{write('fin',fid,f);toast('Lançamento salvo.')}
       closeSheet();render()};
-    if($('f-del'))$('f-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('fin',id,null);closeSheet();render();toast('Lançamento apagado.')};
+    if($('f-del'))$('f-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}for(const aid of oldAtt)db?.doc('finatt/'+aid).delete().catch(()=>{});write('fin',id,null);closeSheet();render();toast('Lançamento apagado.')};
   };
   openSheet=null;draw();
 }
@@ -990,7 +1052,7 @@ function bindFin(){
     if('ff' in t.dataset){ui.ff=t.dataset.ff;return render()}
     if(t.dataset.finpay){const f=Object.assign({},S.fin[t.dataset.finpay]);f.paid=true;f.paidAt=fd(today);write('fin',t.dataset.finpay,f);toast('Conta marcada como paga.');return render()}
     if(t.dataset.acldel){if(t.dataset.c!=='1'){t.dataset.c='1';t.textContent='Confirmar';return}write('acl',t.dataset.acldel,null);delete S.acl[t.dataset.acldel];toast('Acesso removido.');return render()}
-    const map={'fin-diz':()=>editFin(null,'dizimo'),'fin-ofe':()=>editFin(null,'oferta'),'fin-con':()=>editFin(null,'conta'),
+    const map={'fin-in':()=>editFin(null,'dizimo'),'fin-out':()=>editFin(null,'conta'),
       'fin-rep':()=>{const t=finReport();navigator.clipboard.writeText(t).then(()=>toast('Relatório copiado.'),()=>{shell('Relatório','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
       'acl-new':()=>editAcl(null)};
     if(t.dataset.acled)return editAcl(t.dataset.acled);

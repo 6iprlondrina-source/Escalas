@@ -32,6 +32,12 @@ service cloud.firestore {
       allow update: if area in ['visitors', 'kids', 'docs', 'fin']
         && can(area, resource.data.church) && can(area, request.resource.data.church);
     }
+    // Comprovantes do financeiro: mesmas regras da área fin.
+    match /finatt/{id} {
+      allow read, delete: if can('fin', resource.data.church);
+      allow create: if can('fin', request.resource.data.church);
+      allow update: if can('fin', resource.data.church) && can('fin', request.resource.data.church);
+    }
     match /pub/{token} {
       allow get: if token.size() >= 20;
     }
