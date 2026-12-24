@@ -444,7 +444,7 @@ function waLink(pid,ph){
   const ks=new Set();
   for(const e of evs){const rs=evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid));rs.forEach(k=>ks.add(k));t+='\n• '+dd(e.date)+'/'+mm(e.date)+' ('+WD[pd(e.date).getDay()]+') · '+CH[e.church]+' · '+evTitle(e)+': '+rs.map(k=>roleLabel(e,k)).join(', ')}
   const inf=cfg().roleInfo||{};for(const k of ks){const c=inf[k]?.check||[];if(c.length)t+='\n\n'+(R[k]?.l||k)+':\n'+c.map(x=>'✔ '+x).join('\n')}
-  const lk=linkOf(pid);if(lk)t+='\n\nConfirme sua presença ou peça troca por aqui: '+lk;
+  const lk=linkOf(pid,ui.ym);if(lk)t+='\n\nConfirme sua presença ou peça troca por aqui: '+lk;
   return 'https://wa.me/'+waNum(ph)+'?text='+encodeURIComponent(t);
 }
 function teamsBlock(e){
@@ -616,7 +616,7 @@ S.links={};S.resp={};S.pub={};
 const ADMINS=(window.ESC_CFG?.admins||[]).map(s=>s.toLowerCase());
 const APP_URL=()=>location.origin+location.pathname;
 let fbUser=null,pubReady=false,linksReady=false;
-const linkOf=pid=>S.links[pid]?.t?APP_URL()+'#v='+S.links[pid].t:'';
+const linkOf=(pid,ym)=>S.links[pid]?.t?APP_URL()+'#v='+S.links[pid].t+(ym?'&m='+ym:''):'';
 const newTok=()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
 function respOf(pid,evId){const t=S.links[pid]?.t;return t?S.resp[t]?.a?.[evId]||null:null}
 function respMark(pid,evId){const r=respOf(pid,evId);if(!r||!r.s)return '';return r.s==='ok'?'<i class="rk ok" title="Confirmou">✓</i>':'<i class="rk tr" title="Pediu troca">⇄</i>'}
@@ -707,12 +707,12 @@ function resetLink(pid){
   b.commit().then(()=>{schedPub();toast('Novo link criado. O link antigo deixou de funcionar.')},()=>toast('Não consegui criar o link.'));
 }
 function linkBlock(pid){
-  const l=linkOf(pid);
+  const l=linkOf(pid,ui.ym);
   if(!l)return '<label class="f">Link pessoal</label><p class="note">O link é criado em alguns segundos.</p>';
   return '<label class="f">Link pessoal</label><p class="note">Por este link a pessoa vê só a própria escala, confirma ou pede troca, sem criar conta.</p><div class="linkbox">'+esc(l)+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="lk-copy">Copiar link</button><button class="btn" id="lk-new">Gerar novo link</button></div>';
 }
 function bindLink(pid){
-  if($('lk-copy'))$('lk-copy').onclick=()=>navigator.clipboard.writeText(linkOf(pid)).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'));
+  if($('lk-copy'))$('lk-copy').onclick=()=>navigator.clipboard.writeText(linkOf(pid,ui.ym)).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'));
   if($('lk-new'))$('lk-new').onclick=()=>{if($('lk-new').dataset.c){resetLink(pid);closeSheet();return}$('lk-new').dataset.c=1;$('lk-new').textContent='Toque de novo para confirmar'};
 }
 
@@ -727,14 +727,17 @@ function vRespostas(){
 }
 
 // ---------- página do voluntário ----------
-function bootVol(tok){
+function bootVol(tok,ym){
   document.body.classList.add('vol');
   const fs=fbInit();if(!fs)return;
   $('main').innerHTML='<div class="empty"><b>Carregando sua escala…</b></div>';
   let P=null,A={};
   const draw=()=>{
     if(!P){$('main').innerHTML='<div class="empty"><b>Link inválido ou desatualizado</b>Peça um novo link para a coordenação das escalas.</div>';return}
-    const t0=fd(today),up=P.items.filter(x=>x.date>=t0),past=P.items.filter(x=>x.date<t0);
+    const t0=fd(today);
+    // só o mês do link; link antigo (sem mês) mostra o mês da próxima escala
+    const m=ym||(P.items.filter(x=>x.date>=t0).map(x=>x.date).sort()[0]||t0).slice(0,7);
+    const its=P.items.filter(x=>x.date.startsWith(m)),up=its.filter(x=>x.date>=t0),past=its.filter(x=>x.date<t0);
     const card=(x,old)=>{const r=A[x.id]||{};const d=pd(x.date);
       return '<article class="ev vc'+(old?' old':'')+'"><div class="eh '+esc(x.type)+'"><span class="dt">'+dd(x.date)+'<small>/'+mm(x.date)+'</small></span><span class="et"><b>'+esc(x.title)+'</b><span>'+esc(WD[d.getDay()]+' · '+(CH[x.church]||x.church)+(x.time?' · '+x.time:''))+'</span></span>'+(x.tag?'<span class="tag">'+esc(x.tag)+'</span>':'')+'</div>'+
       '<div class="vb"><div class="you">Você: <b>'+esc(x.roles.join(', '))+'</b></div>'+(x.obs?'<div class="note">'+esc(x.obs)+'</div>':'')+
@@ -743,7 +746,7 @@ function bootVol(tok){
       '<details class="ri"><summary>Equipe do dia</summary>'+x.team.map(t=>'<div class="tm"><span>'+esc(t.l)+'</span><b>'+esc(t.n.join(' · '))+'</b></div>').join('')+'</details>'+
       x.rk.filter(k=>P.info?.[k]).map(k=>'<details class="ri"><summary>O que faz: '+esc(P.info[k].l)+'</summary>'+(P.info[k].desc?'<p>'+esc(P.info[k].desc)+'</p>':'')+(P.info[k].check.length?'<ul>'+P.info[k].check.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul>':'')+'</details>').join('')+
       '</div></article>'};
-    $('main').innerHTML='<div class="vh"><h1>Olá, '+esc(P.first||P.name)+'!</h1><p>'+(up.length?'Estas são as suas próximas escalas. Confirme cada uma ou peça troca com antecedência.':'Você não tem escalas futuras no momento.')+'</p></div>'+
+    $('main').innerHTML='<div class="vh"><h1>Olá, '+esc(P.first||P.name)+'!</h1><p>'+(up.length?'Esta é a sua escala de '+MO[+m.slice(5)-1]+'. Confirme cada dia ou peça troca com antecedência.':'Você não tem escalas a confirmar em '+MO[+m.slice(5)-1]+'.')+'</p></div>'+
       (up.length?'<div class="grid">'+up.map(x=>card(x)).join('')+'</div>':'')+
       (past.length?'<h3 class="sec">Já passaram</h3><div class="grid">'+past.map(x=>card(x,1)).join('')+'</div>':'')+
       '<div class="lgpd"><b>Privacidade</b><p>A VI IPR Londrina usa seu nome, telefone e suas escalas somente para organizar o serviço voluntário. Seu telefone fica visível só para a coordenação e não é compartilhado com ninguém. Para corrigir ou apagar seus dados, fale com a coordenação das escalas.</p><p>Este link é pessoal. Não encaminhe para outras pessoas.</p></div>';
@@ -1272,6 +1275,6 @@ function importSheet(){
     try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','members','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
-const vt=(location.hash.match(/^#v=([A-Za-z0-9_-]{20,})$/)||[])[1];
-if(vt)bootVol(vt);else if(location.hash==='#agenda')bootAgenda();else{render();bootAdmin()}
+const vm=location.hash.match(/^#v=([A-Za-z0-9_-]{20,})(?:&m=(\d{4}-\d\d))?$/)||[],vt=vm[1];
+if(vt)bootVol(vt,vm[2]);else if(location.hash==='#agenda')bootAgenda();else{render();bootAdmin()}
 }
