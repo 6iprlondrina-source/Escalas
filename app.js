@@ -349,15 +349,17 @@ function waText(){
 
 // ---------- imagem ----------
 function exportDialog(){
-  let ch=ui.church==='ALL'?'DR':ui.church,part='domingos';
+  let ch=ui.church==='ALL'?'DR':ui.church,part='domingos',split=true;
   const draw=()=>{
     shell('Imagem para WhatsApp',MO[+ui.ym.slice(5)-1]+' '+ui.ym.slice(0,4),
     '<label class="f">Igreja</label><div class="chips">'+['DR','GP'].map(c=>'<button class="chip" data-xc="'+c+'" aria-pressed="'+(ch===c)+'">'+CH[c]+'</button>').join('')+'</div>'+
     '<label class="f">O que incluir</label><div class="chips">'+[['domingos','Cultos de domingo'],['semana','Estudos e reuniões'],['tudo','Tudo']].map(([v,l])=>'<button class="chip" data-xp="'+v+'" aria-pressed="'+(part===v)+'">'+l+'</button>').join('')+'</div>'+
+    '<label class="f">Formato</label><div class="chips">'+[[true,'Dividida em 2'],[false,'Uma imagem só']].map(([v,l])=>'<button class="chip" data-xs="'+v+'" aria-pressed="'+(split===v)+'">'+l+'</button>').join('')+'</div>'+
     '<div class="foot"><button class="btn pri" id="xgo">Gerar imagem</button></div><div class="prev" id="xprev"></div>');
     $('sheet').querySelectorAll('[data-xc]').forEach(b=>b.onclick=()=>{ch=b.dataset.xc;draw()});
     $('sheet').querySelectorAll('[data-xp]').forEach(b=>b.onclick=()=>{part=b.dataset.xp;draw()});
-    $('xgo').onclick=()=>makeImage(ch,part);
+    $('sheet').querySelectorAll('[data-xs]').forEach(b=>b.onclick=()=>{split=b.dataset.xs==='true';draw()});
+    $('xgo').onclick=()=>makeImage(ch,part,split);
   };
   sheet(draw);openSheet=null;
 }
@@ -366,40 +368,66 @@ function xCard(e,full){
   let rl=evRoles(e);const ji=joinInst(e.church)&&rl.some(k=>R[k]?.inst);const inst=rl.filter(k=>R[k]?.inst).flatMap(k=>e.a?.[k]||[]).filter((v,i,a)=>a.indexOf(v)===i);
   if(ji){const at=rl.findIndex(k=>R[k]?.inst);rl=rl.filter(k=>!R[k]?.inst);rl.splice(at,0,'__inst')}
   const rows=rl.map((k,i)=>{const v=k==='__inst'?inst.map(pname):(e.a?.[k]||[]).map(x=>pname(x,k));if(!v.length)return '';
-    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;border-top:1px solid #c9cee3;background:'+(i%2?'#eceef7':'#f5f6fb')+'"><span style="flex:none;width:180px;font:700 15px/1.35 Montserrat;letter-spacing:2px;color:#6b7290;text-transform:uppercase">'+esc(k==='__inst'?'Instrumental':R[k]?.x||roleLabel(e,k))+'</span><span style="flex:1;font:700 21px/1.3 Montserrat;text-align:right;color:'+(R[k]?.hi?'#3346d6':'#151a2e')+'">'+v.map(n=>'<span style="white-space:nowrap">'+esc(n)+'</span>').join(' · ')+'</span></div>'}).join('');
-  return '<div style="background:#f5f6fb;border-radius:22px;overflow:hidden;'+(full?'grid-column:1/-1;justify-self:center;width:calc(50% - 14px)':'')+'"><div style="background:'+(XG[e.type]||XG.culto)+';color:#fff;display:flex;align-items:center;gap:20px;padding:20px 24px"><span style="font:800 54px/1 Montserrat;letter-spacing:-1px">'+dd(e.date)+'<span style="font-size:24px;opacity:.85">/'+mm(e.date)+'</span></span><span style="flex:1;line-height:1.2"><b style="display:block;font:800 22px Montserrat;letter-spacing:1.5px;text-transform:uppercase;white-space:nowrap">'+esc(evTitle(e))+'</b><span style="font:600 15px Montserrat;letter-spacing:3px;text-transform:uppercase;opacity:.9;white-space:nowrap">'+esc(evSub(e))+'</span>'+(e.tag?'<span style="display:inline-block;margin-left:12px;background:#ffd24a;color:#3a2a00;font:800 13px/1 Montserrat;letter-spacing:2px;padding:5px 12px;border-radius:99px;text-transform:uppercase;vertical-align:1px">'+esc(e.tag)+'</span>':'')+'</span></div>'+(e.obs?'<div style="padding:12px 24px;font:600 17px/1.4 Montserrat;color:#4a5270;background:#fff6d6">'+esc(e.obs)+'</div>':'')+rows+'</div>';
+    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;border-top:1px solid #c9cee3;background:'+(i%2?'#eceef7':'#f5f6fb')+'"><span style="flex:none;width:190px;font:700 17px/1.3 Montserrat;letter-spacing:1.5px;color:#6b7290;text-transform:uppercase">'+esc(k==='__inst'?'Instrumental':R[k]?.x||roleLabel(e,k))+'</span><span style="flex:1;font:700 26px/1.3 Montserrat;text-align:right;color:'+(R[k]?.hi?'#3346d6':'#151a2e')+'">'+v.map(n=>'<span style="white-space:nowrap">'+esc(n)+'</span>').join(' · ')+'</span></div>'}).join('');
+  return '<div style="background:#f5f6fb;border-radius:22px;overflow:hidden;'+(full?'grid-column:1/-1;justify-self:center;width:calc(50% - 14px)':'')+'"><div style="background:'+(XG[e.type]||XG.culto)+';color:#fff;display:flex;align-items:center;gap:20px;padding:20px 24px"><span style="font:800 60px/1 Montserrat;letter-spacing:-1px">'+dd(e.date)+'<span style="font-size:24px;opacity:.85">/'+mm(e.date)+'</span></span><span style="flex:1;line-height:1.2"><b style="display:block;font:800 25px Montserrat;letter-spacing:1.5px;text-transform:uppercase;white-space:nowrap">'+esc(evTitle(e))+'</b><span style="font:600 17px Montserrat;letter-spacing:3px;text-transform:uppercase;opacity:.9;white-space:nowrap">'+esc(evSub(e))+'</span>'+(e.tag?'<span style="display:inline-block;margin-left:12px;background:#ffd24a;color:#3a2a00;font:800 13px/1 Montserrat;letter-spacing:2px;padding:5px 12px;border-radius:99px;text-transform:uppercase;vertical-align:1px">'+esc(e.tag)+'</span>':'')+'</span></div>'+(e.obs?'<div style="padding:14px 24px;font:600 21px/1.4 Montserrat;color:#4a5270;background:#fff6d6">'+esc(e.obs)+'</div>':'')+rows+'</div>';
 }
 function xSection(title,evs){
   if(!evs.length)return '';
   return (title?'<div style="display:flex;align-items:center;gap:20px;margin:34px 0 20px"><span style="font:800 19px Montserrat;letter-spacing:5px;color:#fff;white-space:nowrap">'+title+'</span><span style="flex:1;height:2px;background:#3a4166"></span></div>':'<div style="height:28px"></div>')+
    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:28px">'+evs.map((e,i)=>xCard(e,evs.length%2===1&&i===evs.length-1)).join('')+'</div>';
 }
-async function makeImage(ch,part){
+async function makeImage(ch,part,split){
   const evs=monthEvents(ui.ym,ch);
   const sun=evs.filter(e=>e.type==='culto'),est=evs.filter(e=>e.type==='estudo'),oth=evs.filter(e=>e.type!=='culto'&&e.type!=='estudo');
   const[y,m]=ui.ym.split('-'),c=cfg(),dia=WD[+c.estudoDia[ch]].toLowerCase();
   const sub=part==='domingos'?'Cultos de domingo · '+y:part==='semana'?dia.charAt(0).toUpperCase()+dia.slice(1)+'s de estudo e reuniões · '+y:'Programação do mês · '+y;
-  const body=part==='domingos'?xSection('',sun):part==='semana'?xSection(dia.toUpperCase()+'S DE ESTUDO',est)+xSection('REUNIÕES ESPECIAIS',oth):xSection('CULTOS',sun)+xSection('ESTUDOS E REUNIÕES',[...est,...oth]);
-  if(!body)return toast('Não há eventos para essa imagem.');
-  const rem=c.reminders?.[ch]||[];
-  const logo=$('logo').src;
-  $('stage').innerHTML='<div id="xnode" style="width:1080px;padding:56px 48px 40px;background:linear-gradient(160deg,#161c34,#10142a 60%,#1b1840);color:#fff;font-family:Montserrat">'+
-   '<div style="display:flex;align-items:center;gap:30px"><img src="'+logo+'" style="width:104px;height:113px"><div style="flex:1"><div style="font:800 21px Montserrat;letter-spacing:7px;color:#8f9dff">VI IPR LONDRINA</div><div style="font:700 68px/1.1 \'Playfair Display\',serif">Escala de '+MO[+m-1]+'</div><div style="font:600 23px Montserrat;letter-spacing:1.5px;color:#dfe3ff">'+esc(sub)+'</div></div><div style="align-self:flex-start;background:#fff;color:#151a2e;font:800 19px Montserrat;letter-spacing:3px;padding:12px 26px;border-radius:99px;text-transform:uppercase">'+CH[ch]+'</div></div>'+
-   body+
-   (rem.length?'<div style="margin-top:40px;background:#232842;border:1px solid #343b5e;border-radius:22px;padding:26px 30px"><div style="font:800 17px Montserrat;letter-spacing:5px;color:#8f9dff;margin-bottom:12px">LEMBRETES</div>'+rem.map((r,i)=>'<div style="font:500 18px/1.65 Montserrat;color:#e4e7f7">'+(i+1)+'. '+esc(r)+'</div>').join('')+'</div>':'')+
-   '<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:34px"><img src="'+logo+'" style="width:26px;height:28px"><span style="font:700 16px Montserrat;letter-spacing:5px;color:#9aa3c7">VI IGREJA PRESBITERIANA RENOVADA DE LONDRINA</span></div></div>';
+  const secs=(part==='domingos'?[['',sun]]:part==='semana'?[[dia.toUpperCase()+'S DE ESTUDO',est],['REUNIÕES ESPECIAIS',oth]]:[['CULTOS',sun],['ESTUDOS E REUNIÕES',[...est,...oth]]]).filter(s=>s[1].length);
+  if(!secs.length)return toast('Não há eventos para essa imagem.');
+  const rem=c.reminders?.[ch]||[],logo=$('logo').src;
+  // blocos: título de seção, linha de 1 ou 2 cartões, lembretes
+  const blocks=[];
+  for(const[t,list]of secs){
+    blocks.push({k:'t',h:t?'<div style="display:flex;align-items:center;gap:20px;padding:34px 0 20px"><span style="font:800 19px Montserrat;letter-spacing:5px;color:#fff;white-space:nowrap">'+t+'</span><span style="flex:1;height:2px;background:#3a4166"></span></div>':'<div style="height:28px"></div>'});
+    for(let i=0;i<list.length;i+=2){const two=list.slice(i,i+2);blocks.push({k:'r',h:'<div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;padding-bottom:28px">'+two.map(e=>xCard(e,two.length===1)).join('')+'</div>'})}
+  }
+  const remH=rem.length?'<div style="padding-top:12px"><div style="background:#232842;border:1px solid #343b5e;border-radius:22px;padding:26px 30px"><div style="font:800 17px Montserrat;letter-spacing:5px;color:#8f9dff;margin-bottom:12px">LEMBRETES</div>'+rem.map((r,i)=>'<div style="font:500 22px/1.6 Montserrat;color:#e4e7f7">'+(i+1)+'. '+esc(r)+'</div>').join('')+'</div></div>':'';
+  const head=(i,n)=>'<div style="display:flex;align-items:center;gap:30px"><img src="'+logo+'" style="width:104px;height:113px"><div style="flex:1"><div style="font:800 21px Montserrat;letter-spacing:7px;color:#8f9dff">VI IPR LONDRINA</div><div style="font:700 68px/1.1 \'Playfair Display\',serif">Escala de '+MO[+m-1]+'</div><div style="font:600 23px Montserrat;letter-spacing:1.5px;color:#dfe3ff">'+esc(sub)+'</div></div><div style="align-self:flex-start;display:flex;flex-direction:column;align-items:flex-end;gap:12px"><div style="background:#fff;color:#151a2e;font:800 19px Montserrat;letter-spacing:3px;padding:12px 26px;border-radius:99px;text-transform:uppercase">'+CH[ch]+'</div>'+(n>1?'<div style="font:800 17px Montserrat;letter-spacing:3px;color:#8f9dff;text-transform:uppercase">Parte '+(i+1)+' de '+n+'</div>':'')+'</div></div>';
+  const foot='<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:30px"><img src="'+logo+'" style="width:26px;height:28px"><span style="font:700 16px Montserrat;letter-spacing:5px;color:#9aa3c7">VI IGREJA PRESBITERIANA RENOVADA DE LONDRINA</span></div>';
+  const page=(i,n,inner)=>'<div class="xpage" style="width:1080px;padding:56px 48px 40px;background:linear-gradient(160deg,#161c34,#10142a 60%,#1b1840);color:#fff;font-family:Montserrat">'+head(i,n)+inner+foot+'</div>';
   const pv=$('xprev');if(pv)pv.innerHTML='<p class="note">Gerando…</p>';
   try{
     await document.fonts.ready;
     if(!window.html2canvas)throw new Error('lib');
-    const cv=await html2canvas($('xnode'),{scale:1,backgroundColor:'#10142a',useCORS:true,logging:false});
-    const url=cv.toDataURL('image/png');
+    let pages;
+    if(!split)pages=[blocks.map(b=>b.h).join('')+remH];
+    else{
+      // mede cada bloco e monta páginas de até ~1920px de altura (tela de celular)
+      $('stage').innerHTML='<div style="width:1080px">'+page(0,2,'')+blocks.map(b=>'<div class="xb">'+b.h+'</div>').join('')+(remH?'<div class="xb">'+remH+'</div>':'')+'</div>';
+      const base=$('stage').querySelector('.xpage').offsetHeight,hs=[...$('stage').querySelectorAll('.xb')].map(d=>d.offsetHeight);
+      // no máximo 2 imagens, com alturas parecidas; título de seção nunca fica sozinho no fim
+      const rh=remH?hs[hs.length-1]:0,tot=hs.slice(0,blocks.length).reduce((a,b)=>a+b,0)+rh;
+      let best=0,bv=1e9;
+      if(tot>1500)for(let k=1;k<blocks.length;k++){if(blocks[k-1].k==='t')continue;const a=hs.slice(0,k).reduce((x,y)=>x+y,0),v=Math.max(a,tot-a);if(v<bv){bv=v;best=k}}
+      let cont='<div style="height:28px"></div>';if(best){let t=-1;for(let k=best-1;k>=0;k--)if(blocks[k].k==='t'){t=k;break}if(t>=0&&secs.find(x=>x[0])&&blocks[t].h.includes('<span'))cont=blocks[t].h.replace(/(letter-spacing:5px;color:#fff;white-space:nowrap">)([^<]*)/,'$1$2 (continuação)')}
+      pages=best?[blocks.slice(0,best).map(b=>b.h),[cont,...blocks.slice(best).map(b=>b.h),remH]]:[[...blocks.map(b=>b.h),remH]];
+      pages=pages.map(p=>p.join(''));
+    }
+    const urls=[];
+    for(let i=0;i<pages.length;i++){
+      $('stage').innerHTML=page(i,pages.length,pages[i]);
+      const cv=await html2canvas($('stage').firstChild,{scale:2,backgroundColor:'#10142a',useCORS:true,logging:false});
+      urls.push(cv.toDataURL('image/png'));
+    }
     $('stage').innerHTML='';
-    const fname='escala-'+MO[+m-1].toLowerCase()+'-'+ch+'-'+part+'.png';
-    const dl=await window.claude?.use?.('downloads').catch(()=>null);
+    const base='escala-'+MO[+m-1].toLowerCase()+'-'+ch+'-'+part;
+    const names=urls.map((u,i)=>base+(urls.length>1?'-parte'+(i+1):'')+'.png');
     const p=$('xprev');if(!p)return;
-    p.innerHTML='<div class="foot" style="margin-top:0;margin-bottom:10px">'+(dl?'<button class="btn pri" id="xdl">Baixar imagem</button>':'<a class="btn pri" download="'+fname+'" href="'+url+'">Baixar imagem</a>')+'</div><p class="note">'+(dl?'Ou t':'T')+'oque e segure a imagem para salvar ou compartilhar.</p><img alt="Escala gerada" src="'+url+'">';
-    if(dl)$('xdl').onclick=async()=>{try{const b=atob(url.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);await dl.save({filename:fname,data:new Blob([a],{type:'image/png'})})}catch(e){toast('Download cancelado.')}};
+    const files=urls.map((u,i)=>new File([dataBlob(u)],names[i],{type:'image/png'}));
+    const canShare=!!(navigator.canShare&&navigator.canShare({files}));
+    p.innerHTML=(canShare?'<div class="foot" style="margin-top:0;margin-bottom:10px"><button class="btn pri" id="xshare">'+(urls.length>1?'Compartilhar as '+urls.length+' imagens':'Compartilhar imagem')+'</button></div>':'')+
+      '<p class="note">'+(urls.length>1?'A escala foi dividida em '+urls.length+' imagens. ':'')+'Toque e segure uma imagem para salvar ou compartilhar.</p>'+
+      urls.map((u,i)=>'<div style="margin-bottom:16px">'+(urls.length>1?'<label class="f">Parte '+(i+1)+' de '+urls.length+'</label>':'')+'<img alt="Escala gerada, parte '+(i+1)+'" src="'+u+'"><a class="btn" style="margin-top:6px" download="'+names[i]+'" href="'+u+'">Baixar'+(urls.length>1?' parte '+(i+1):' imagem')+'</a></div>').join('');
+    if(canShare)$('xshare').onclick=()=>navigator.share({files}).catch(()=>{});
   }catch(err){$('stage').innerHTML='';if($('xprev'))$('xprev').innerHTML='<p class="note">Não consegui gerar a imagem agora. Tente de novo.</p>'}
 }
 
