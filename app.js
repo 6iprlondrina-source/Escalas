@@ -1278,6 +1278,7 @@ function findMem(name,ix){const k=norm(name).trim().replace(/\s+/g,' ');if(ix[k]
 function vPray(){
   subColl('pray');
   const L=prayList(),ix=memByName(),todayI=(today.getDay()+6)%7,used=new Set();
+  if(!S.pray.list)return '<div class="empty"><b>A lista de oração ainda não foi carregada</b>Importe o arquivo lista-oracao.json em Ajustes → Importar backup, ou use o botão abaixo.</div><div class="foot" style="justify-content:center"><button class="btn pri" id="pr-imp">Importar lista de oração</button></div>';
   const names=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
   const day=(d,i)=>'<div class="pday'+(i===todayI?' now':'')+'"><div class="pdh"><b>'+(i===todayI?'Hoje · ':'')+PDAYS[i]+'</b><button class="btn sm" data-pred="'+i+'">Editar</button></div>'+
     d.fam.map(f=>'<div class="pfam">'+names(f).map(n=>{const id=findMem(n,ix);if(id)used.add(id);const m=id&&S.members[id];
@@ -1297,15 +1298,15 @@ function editPray(i){
   openSheet=null;
   $('pr-ok').onclick=()=>{const lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);L[i]={fam:lines('pr-f'),top:lines('pr-t')};write('pray','list',{days:L});closeSheet();render();toast('Lista salva.')};
 }
-$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(t?.dataset.pred)editPray(+t.dataset.pred)});
+$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(t?.dataset.pred)editPray(+t.dataset.pred);if(t?.id==='pr-imp')importSheet()});
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','members','pray','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
-      if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
+    try{let b=db.batch(),n=0,tot=0;const cnt={};const NM={people:'pessoas',events:'eventos',teams:'equipes',songs:'músicas',contacts:'telefones',members:'membros',pray:'lista de oração',visitors:'visitantes',kids:'crianças',docs:'estudos e docs',fin:'lançamentos',ext:'eventos externos'};for(const k of['people','events','teams','songs','contacts','members','pray','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;cnt[k]=(cnt[k]||0)+1;if(n>=400){await b.commit();b=db.batch();n=0}}
+      if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast('Importado: '+(Object.entries(cnt).map(([k,v])=>k==='pray'?NM[k]:v+' '+(NM[k]||k)).join(', ')||'nada')+'.');render()}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vm=location.hash.match(/^#v=([A-Za-z0-9_-]{20,})(?:&m=(\d{4}-\d\d))?$/)||[],vt=vm[1];
 if(vt)bootVol(vt,vm[2]);else if(location.hash==='#agenda')bootAgenda();else{render();bootAdmin()}
