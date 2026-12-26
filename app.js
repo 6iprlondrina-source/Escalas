@@ -172,7 +172,7 @@ function vAlertas(all){
   return (iss.length?'<p class="note">Toque num alerta para trocar a pessoa, ou em Permitir se for de propósito.</p>'+iss.map(card).join(''):'<div class="empty"><b>Tudo certo em '+MO[+ui.ym.slice(5)-1]+'</b>Nenhum conflito de folga, igreja ou função.</div>')+
    (acc.length?'<h3 class="sec">Exceções permitidas</h3>'+acc.map(card).join(''):'');
 }
-function vAjustes(){['members','visitors','kids','docs'].forEach(subColl);subFin();
+function vAjustes(){['members','pray','visitors','kids','docs'].forEach(subColl);subFin();
   const c=cfg();
   return '<h3 class="sec">Lembretes da imagem</h3>'+['DR','GP'].map(k=>'<label class="f" for="rem-'+k+'">'+CH[k]+' (um por linha)</label><textarea class="i" id="rem-'+k+'">'+esc((c.reminders?.[k]||[]).join('\n'))+'</textarea>').join('')+
   '<h3 class="sec">Horários padrão</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">'+
@@ -603,7 +603,7 @@ $('main').addEventListener('click',ev=>{
   ({'song-add':()=>editSong(null),'role-add':()=>editRole(null),'pl-copy':()=>{const ev=curEvent();if(!ev)return;const t=planText(ev);navigator.clipboard.writeText(t).then(()=>toast('Cronograma copiado.'),()=>{shell('Cronograma','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},'pl-tpl':()=>{const ev=curEvent();if(!ev)return;const e=JSON.parse(JSON.stringify(S.events[ev.id]));e.plan=TPL.map(([sec,t,title,min])=>({id:uid('i'),sec,t,title,det:'',min:min||'',resp:'',song:''}));saveE(ev.id,e);render();toast('Modelo aplicado. Edite à vontade.')},'a-add':()=>editEvent(null),'a-gen':genMonth,'a-sug':suggest,'a-img':exportDialog,'a-txt':waText,'p-add':()=>editPerson(null),
     'cfg-save':()=>{const c=JSON.parse(JSON.stringify(cfg()));for(const k of['DR','GP']){c.reminders[k]=$('rem-'+k).value.split('\n').map(s=>s.trim()).filter(Boolean);c.culto[k]=$('ct-'+k).value.trim();c.estudoDia[k]=+$('ed-'+k).value;c.estudoHora[k]=$('eh-'+k).value.trim()}c.limite=Math.max(1,+$('lim').value||4);c.backsF={DR:$('bf-DR').checked,GP:$('bf-GP').checked};c.joinInst={DR:$('ji-DR').checked,GP:$('ji-GP').checked};saveCfg(c);toast('Ajustes salvos.');render()},
     'g-out2':()=>firebase.auth().signOut().then(()=>location.reload()),
-    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,members:S.members,visitors:S.visitors,kids:S.kids,docs:S.docs,fin:S.fin,ext:S.ext,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
+    'bk-copy':()=>{const t=JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,members:S.members,pray:S.pray,visitors:S.visitors,kids:S.kids,docs:S.docs,fin:S.fin,ext:S.ext,cfg:S.cfg});navigator.clipboard.writeText(t).then(()=>toast('Backup copiado.'),()=>{shell('Backup','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
     'bk-imp':()=>importSheet(),
   }[t.id]||(()=>{}))();
 });
@@ -1207,6 +1207,10 @@ function vMem(){
   const all=memAll(),q=norm(ui.mq||''),f=ui.mf||'care',mon=ui.ym.slice(5);
   const nb=all.filter(m=>!m.bap),afs=all.filter(m=>m.away),late=all.filter(m=>!m.away&&(daysSince(lastC(m))??999)>60),bd=all.filter(m=>(m.bday||'').startsWith(mon+'-'));
   let list=all.filter(m=>!q||norm(m.name).includes(q));
+  const head0=()=>'<div class="actions"><button class="btn pri" id="mem-add">+ Membro</button></div>'+
+   '<div class="kpis">'+[[all.length,'membros',(all.length-nb.length)+' batizados · '+nb.length+' não batizados'],[late.length,'sem contato há 60+ dias','Toque em Cuidado pastoral'],[bd.length,'aniversariantes em '+MO[+mon-1],''],[afs.length,'afastados','']].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
+   wkBox+'<input class="i" id="mq" placeholder="Buscar membro" value="'+esc(ui.mq||'')+'">'+
+   '<div class="chips hs" style="margin:10px 0 14px">'+[['care','Cuidado pastoral'],['pray','Oração'],['bday','Aniversariantes ('+bd.length+')'],['all','Todos ('+all.length+')'],['nb','Não batizados ('+nb.length+')'],['away','Afastados ('+afs.length+')']].map(([k,l])=>'<button class="chip" data-mf="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join('')+'</div>';
   if(f==='care')list=list.filter(m=>!m.away).sort((a,b)=>(lastC(a)||'0').localeCompare(lastC(b)||'0')||norm(a.name).localeCompare(norm(b.name)));
   else if(f==='bday')list=list.filter(m=>(m.bday||'').startsWith(mon+'-')).sort((a,b)=>a.bday.localeCompare(b.bday));
   else if(f==='nb')list=list.filter(m=>!m.bap);
@@ -1217,10 +1221,8 @@ function vMem(){
       '<div class="mact">'+(wa?'<a class="btn sm wa" target="_blank" rel="noopener" href="'+esc(wa)+'" data-mwa="'+m.id+'">'+(f==='bday'?'Dar parabéns':'WhatsApp')+'</a>':'<span class="note">Sem telefone</span>')+'<button class="btn sm" data-mok="'+m.id+'">✓ Registrar contato</button></div></div>'};
   const wk=[];for(let i=0;i<7;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i),k=String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');for(const m of all)if(m.bday===k&&!m.away)wk.push([i,m])}
   const wkBox=wk.length?'<h3 class="sec">Aniversariantes da semana</h3>'+wk.map(([i,m])=>{const wa=memWa(m,'bday');return '<div class="al"><button class="alb" data-mem="'+m.id+'"><b>'+esc(m.name)+'</b><span>'+(i===0?'Hoje':i===1?'Amanhã':'Dia '+bdayTxt(m.bday))+(ui.church==='ALL'?' · '+m.church:'')+'</span></button>'+(wa?'<a class="btn sm wa" target="_blank" rel="noopener" href="'+esc(wa)+'" data-mwa="'+m.id+'" data-bd="1">Parabéns</a>':'')+'</div>'}).join(''):'';
-  return '<div class="actions"><button class="btn pri" id="mem-add">+ Membro</button></div>'+
-   '<div class="kpis">'+[[all.length,'membros',(all.length-nb.length)+' batizados · '+nb.length+' não batizados'],[late.length,'sem contato há 60+ dias','Toque em Cuidado pastoral'],[bd.length,'aniversariantes em '+MO[+mon-1],''],[afs.length,'afastados','']].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
-   wkBox+'<input class="i" id="mq" placeholder="Buscar membro" value="'+esc(ui.mq||'')+'">'+
-   '<div class="chips hs" style="margin:10px 0 14px">'+[['care','Cuidado pastoral'],['bday','Aniversariantes ('+bd.length+')'],['all','Todos ('+all.length+')'],['nb','Não batizados ('+nb.length+')'],['away','Afastados ('+afs.length+')']].map(([k,l])=>'<button class="chip" data-mf="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join('')+'</div>'+
+  if(f==='pray')return head0()+vPray();
+  return head0()+
    (f==='care'?'<p class="note">Quem está há mais tempo sem contato aparece primeiro. Ao tocar em WhatsApp, o contato de hoje é registrado sozinho.</p>':'')+
    (list.length?list.map(row).join(''):'<div class="empty"><b>Ninguém aqui</b>'+(f==='bday'?'Nenhum aniversariante neste mês.':'Toque em + Membro para cadastrar.')+'</div>')+
    '<p class="note" style="margin-top:16px">Os dados dos membros são pessoais: só a coordenação vê esta área. CPF e endereço não são guardados.</p>';
@@ -1266,13 +1268,43 @@ $('main').addEventListener('click',ev=>{
   if(t.id==='mem-add')return editMem(null);
 });
 $('main').addEventListener('input',ev=>{if(ui.tab!=='igreja'||ev.target.id!=='mq')return;ui.mq=ev.target.value;const pos=ev.target.selectionStart;render(true);const n=$('mq');if(n){n.focus();n.setSelectionRange(pos,pos)}});
+// ---------- lista de oração semanal (coleção pray, doc list; só admin) ----------
+S.pray={};
+const PDAYS=['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
+const prayList=()=>{const l=S.pray.list?.days||[];return PDAYS.map((_,i)=>({fam:l[i]?.fam||[],top:l[i]?.top||[]}))};
+function memByName(){const ix={};for(const[id,m]of Object.entries(S.members)){const k=norm(m.name||'').trim().replace(/\s+/g,' ');if(k)ix[k]=id}return ix}
+function findMem(name,ix){const k=norm(name).trim().replace(/\s+/g,' ');if(ix[k])return ix[k];const t=k.split(' ');if(t.length<2)return '';
+  const c=Object.keys(ix).filter(x=>{const y=x.split(' ');return y[0]===t[0]&&y[y.length-1]===t[t.length-1]});return c.length===1?ix[c[0]]:''}
+function vPray(){
+  subColl('pray');
+  const L=prayList(),ix=memByName(),todayI=(today.getDay()+6)%7,used=new Set();
+  const names=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
+  const day=(d,i)=>'<div class="pday'+(i===todayI?' now':'')+'"><div class="pdh"><b>'+(i===todayI?'Hoje · ':'')+PDAYS[i]+'</b><button class="btn sm" data-pred="'+i+'">Editar</button></div>'+
+    d.fam.map(f=>'<div class="pfam">'+names(f).map(n=>{const id=findMem(n,ix);if(id)used.add(id);const m=id&&S.members[id];
+      return id?'<button class="lnk" data-mem="'+id+'">'+esc(n)+(m.prayer?' 🙏':'')+'</button>':'<span>'+esc(n)+'</span>'}).join(', ')+
+      names(f).map(n=>{const id=findMem(n,ix);return id&&S.members[id].prayer?'<small>'+esc(n.split(' ')[0])+': '+esc(S.members[id].prayer)+'</small>':''}).join('')+'</div>').join('')+
+    (d.top.length?'<div class="chips" style="margin-top:8px">'+d.top.map(t=>'<span class="chip" style="cursor:default">'+esc(t)+'</span>').join('')+'</div>':'')+'</div>';
+  const order=[...PDAYS.keys()].map(k=>(k+todayI)%7);
+  const html=order.map(i=>day(L[i],i)).join('');
+  const out=Object.entries(S.members).filter(([id,m])=>!used.has(id)&&!m.away&&(ui.church==='ALL'||m.church===ui.church));
+  return (out.length?'<div class="al"><span class="alb"><b>'+out.length+' membro(s) fora da lista</b><span>'+esc(out.map(([,m])=>m.name).join(', '))+'</span></span></div>':'')+
+    '<p class="note">Toque num nome para abrir a ficha do membro. 🙏 indica pedido de oração anotado na ficha.</p>'+html;
+}
+function editPray(i){
+  const L=prayList(),d=L[i];
+  shell(PDAYS[i],'Lista de oração','<label class="f" for="pr-f">Famílias e pessoas (uma família por linha, nomes separados por vírgula)</label><textarea class="i" id="pr-f" style="min-height:40vh">'+esc(d.fam.join('\n'))+'</textarea>'+
+    '<label class="f" for="pr-t">Motivos de oração (um por linha)</label><textarea class="i" id="pr-t" style="min-height:90px">'+esc(d.top.join('\n'))+'</textarea><div class="foot"><button class="btn pri" id="pr-ok">Salvar</button></div>');
+  openSheet=null;
+  $('pr-ok').onclick=()=>{const lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);L[i]={fam:lines('pr-f'),top:lines('pr-t')};write('pray','list',{days:L});closeSheet();render();toast('Lista salva.')};
+}
+$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(t?.dataset.pred)editPray(+t.dataset.pred)});
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
   $('bkf').onchange=async()=>{const f=$('bkf').files[0];if(f)$('bkt').value=await f.text()};
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
-    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','members','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
+    try{let b=db.batch(),n=0,tot=0;for(const k of['people','events','teams','songs','contacts','members','pray','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;if(n>=400){await b.commit();b=db.batch();n=0}}
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast(tot+' itens importados.')}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vm=location.hash.match(/^#v=([A-Za-z0-9_-]{20,})(?:&m=(\d{4}-\d\d))?$/)||[],vt=vm[1];
