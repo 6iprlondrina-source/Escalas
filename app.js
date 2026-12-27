@@ -782,7 +782,7 @@ const defCh=(m)=>{const c=ui.church==='ALL'?'DR':ui.church;return lim&&m&&!modCh
 const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
 const val=id=>($(id)?.value||'').trim();
 
-const MODS=[['mem','members','Membros'],['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro'],['ext','ext','Agenda']];
+const MODS=[['mem','members','Membros'],['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro'],['ext','ext','Agenda'],['art','ext','Artes']];
 const modOk=c=>!lim||(c!=='ext'&&c!=='members'&&(lim[c]||[]).length>0);
 function vIgreja(){
   const mods=MODS.filter(m=>modOk(m[1]));
@@ -791,7 +791,7 @@ function vIgreja(){
   subColl(MODS.find(m=>m[0]===cur)[1]);
   const head=lim?'<div class="vh"><h1>Olá'+(lim.name?', '+esc(lim.name.split(' ')[0]):'')+'!</h1><p>Conectado como '+esc(fbUser?.email||'')+' · <button class="lnk" id="g-out3">Sair</button></p></div>':'';
   const sub=mods.length>1?'<div class="seg2 sc">'+mods.map(([k,,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>':'';
-  return head+sub+({mem:vMem,vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin,ext:vExt}[cur])();
+  return head+sub+({mem:vMem,vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin,ext:vExt,art:vArt}[cur])();
 }
 const modCh=c=>lim?(lim[c]||[]):['DR','GP'];
 // visitantes
@@ -1299,6 +1299,146 @@ function editPray(i){
   $('pr-ok').onclick=()=>{const lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);L[i]={fam:lines('pr-f'),top:lines('pr-t')};write('pray','list',{days:L});closeSheet();render();toast('Lista salva.')};
 }
 $('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(t?.dataset.pred)editPray(+t.dataset.pred);if(t?.id==='pr-imp')importSheet()});
+// ---------- artes de divulgação (só admin) ----------
+const AFMT={feed:{l:'Feed',s:'Instagram e Facebook',w:1080,h:1350,t:70,b:70},story:{l:'Stories e Status',s:'Instagram, Facebook e WhatsApp',w:1080,h:1920,t:250,b:330},quad:{l:'Quadrado',s:'Grupos de WhatsApp',w:1080,h:1080,t:60,b:60}};
+const ACOR={azul:['Azul','#1b2768','#10142a','#ffd24a'],roxo:['Roxo','#5b3bb8','#1b1236','#ffd24a'],rosa:['Rosa','#b8437f','#3a1238','#ffe1ef'],verde:['Verde','#0f8f8a','#0b2540','#d8f7c8'],terra:['Laranja','#c9602b','#35161a','#ffe2b0']};
+const ACT={mulheres:'rosa',jovens:'verde',ext:'terra',oracao:'roxo'};
+const wkOf=n=>{const s=new Date(today.getFullYear(),today.getMonth(),today.getDate()-today.getDay()+7*n);return [0,1,2,3,4,5,6].map(i=>fd(new Date(s.getFullYear(),s.getMonth(),s.getDate()+i)))};
+const artChName=c=>c==='EXT'?'':'VI IPR Londrina · '+(CH[c]||c);
+function artEvents(){
+  const t0=fd(today),to=fd(new Date(today.getFullYear(),today.getMonth(),today.getDate()+60));
+  const own=Object.entries(S.events).filter(([,e])=>e.date>=t0&&e.date<=to&&e.type!=='ensaio'&&!e.hide&&(ui.church==='ALL'||e.church===ui.church)).map(([id,e])=>({id,k:'events',date:e.date,time:e.time,title:agTitle(e),church:e.church,type:e.type}));
+  const ext=Object.entries(S.ext).filter(([,x])=>x.date&&(x.end||x.date)>=t0&&x.date<=to).map(([id,x])=>({id,k:'ext',date:x.date,time:x.time,title:x.title,church:'EXT',host:x.host,type:'ext'}));
+  return [...own,...ext].sort(agSort);
+}
+function vArt(){
+  const evs=artEvents();
+  return '<p class="note">Escolha um evento e a arte já vem preenchida. Depois é só trocar textos, cor e foto, e baixar ou compartilhar.</p>'+
+   '<div class="actions"><button class="btn pri" data-artn="blank">+ Arte em branco</button><button class="btn" data-artn="wk0">Programação desta semana</button><button class="btn" data-artn="wk1">Programação da próxima semana</button></div>'+
+   (evs.length?'<h3 class="sec">Próximos eventos</h3>'+evs.map(e=>'<button class="prow" data-arte="'+esc(e.id)+'" data-artk="'+e.k+'"><span class="pn">'+esc(e.title)+'<small>'+esc([WD[pd(e.date).getDay()]+', '+dd(e.date)+'/'+mm(e.date),e.time,e.church==='EXT'?e.host:CH[e.church]].filter(Boolean).join(' · '))+'</small></span><span class="fl g">Criar arte</span></button>').join('')
+    :'<div class="empty"><b>Nenhum evento nos próximos 60 dias</b>Cadastre em Escala ou em Agenda, ou comece por uma arte em branco.</div>');
+}
+const artDate=(d,end)=>end&&end!==d?dd(d)+'/'+mm(d)+' a '+dd(end)+'/'+mm(end):WD[pd(d).getDay()]+', '+(+dd(d))+' de '+MO[+mm(d)-1].toLowerCase();
+function artFromEvent(k,id){
+  const e=S[k]?.[id];if(!e)return null;
+  if(k==='ext')return {m:'ev',cor:'terra',top:e.host?'Convite · '+e.host:'Convite',title:e.title,date:artDate(e.date,e.end),time:e.time||'',who:'',place:e.place||'',extra:''};
+  const rk=['pregador','professor','direcao'].find(r=>e.a?.[r]?.length);
+  return {m:'ev',cor:ACT[e.type]||'azul',top:e.tag||'',title:agTitle(e),date:artDate(e.date),time:e.time||'',who:rk?e.a[rk].map(p=>pname(p,rk)).join(' e '):'',place:artChName(e.church),extra:e.pubInfo||''};
+}
+function artWeek(n){
+  const ds=wkOf(n),ch=ui.church;
+  const L=agendaItems().filter(x=>ds.some(d=>x.date===d||(x.end&&x.date<=d&&x.end>=d))&&(ch==='ALL'||x.church===ch));
+  return {m:'wk',cor:'azul',top:ch==='ALL'?'VI IPR Londrina':artChName(ch),title:'Programação da semana',date:dd(ds[0])+'/'+mm(ds[0])+' a '+dd(ds[6])+'/'+mm(ds[6]),
+    list:L.map(x=>{const d=x.date<ds[0]?ds[0]:x.date;return WD[pd(d).getDay()].slice(0,3)+' '+dd(d)+'/'+mm(d)+' | '+x.title+' | '+[x.time,x.church==='EXT'?x.host:ch==='ALL'?CH[x.church]:''].filter(Boolean).join(' · ')}).join('\n'),extra:''};
+}
+// quebra o texto na largura; palavra maior que a linha é cortada em pedaços
+function artWrap(c,txt,w){
+  const out=[];
+  for(const par of String(txt||'').split('\n')){let ln='';
+    for(let wd of par.split(/\s+/).filter(Boolean)){
+      while(c.measureText(wd).width>w){let n=wd.length-1;while(n>1&&c.measureText(wd.slice(0,n)).width>w)n--;if(ln){out.push(ln);ln=''}out.push(wd.slice(0,n));wd=wd.slice(n)}
+      const t=ln?ln+' '+wd:wd;if(c.measureText(t).width>w){out.push(ln);ln=wd}else ln=t}
+    if(ln)out.push(ln)}
+  return out;
+}
+function drawArt(cv,a,fk){
+  const F=AFMT[fk],W=F.w,H=F.h,M=80,IW=W-2*M,c=cv.getContext('2d'),[,c1,c2,ac]=ACOR[a.cor]||ACOR.azul;
+  cv.width=W;cv.height=H;c.textBaseline='alphabetic';
+  const g=c.createLinearGradient(0,0,W*.6,H);g.addColorStop(0,c1);g.addColorStop(1,c2);c.fillStyle=g;c.fillRect(0,0,W,H);
+  if(a.img){
+    const s=Math.max(W/a.img.width,H/a.img.height)*(a.zoom||1),w=a.img.width*s,h=a.img.height*s;
+    c.drawImage(a.img,(W-w)*(a.px??.5),(H-h)*(a.py??.5),w,h);
+    c.fillStyle=c2+(a.m==='wk'?'b8':'40');c.fillRect(0,0,W,H);
+    const o=c.createLinearGradient(0,0,0,H);o.addColorStop(0,c2+'b0');o.addColorStop(.28,c2+'10');o.addColorStop(.55,c2+'99');o.addColorStop(.8,c2+'f2');o.addColorStop(1,c2);c.fillStyle=o;c.fillRect(0,0,W,H);
+  }
+  // topo: logo e nome da igreja
+  const lg=$('logo');if(lg?.naturalWidth)c.drawImage(lg,M,F.t,82,89);
+  c.fillStyle='#fff';c.font='800 24px Montserrat';c.letterSpacing='5px';c.fillText('VI IPR LONDRINA',M+104,F.t+54);c.letterSpacing='0px';
+  const top=F.t+89+50,bot=H-F.b,avail=bot-top;
+  // k encolhe tudo junto até caber na área livre
+  for(let k=1;;k-=.05){
+    const last=k<=.35,ops=[];let y=0;
+    const text=(t,font,px,lh,col,before,ls)=>{if(!t)return;c.font=font.replace('#',Math.round(px*k)+'px');c.letterSpacing=(ls||0)+'px';
+      artWrap(c,t,IW).forEach((l,i)=>{y+=(i?px*lh:before+px)*k;ops.push({t:l,f:c.font,ls:c.letterSpacing,col,y})});c.letterSpacing='0px'};
+    text((a.top||'').toUpperCase(),'800 # Montserrat',32,1.3,ac,0,4);
+    const long=(a.title||'').length;
+    text(a.title,"700 # 'Playfair Display'",a.m==='wk'?92:long>40?92:long>22?116:140,1.08,'#fff',20);
+    if(a.m==='wk'){
+      text(a.date,'700 # Montserrat',38,1.3,ac,24);
+      const rows=(a.list||'').split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(r=>r[0]);
+      y+=34*k;
+      for(const [d,t,s] of rows){
+        const y0=y,dw=170*k,pad=22*k,tx=dw+34*k;let yy=y0+pad;const ts=[];
+        const put=(x,f,px,col)=>{if(!x)return;c.font=f.replace('#',Math.round(px*k)+'px');for(const l of artWrap(c,x,IW-tx-24*k)){yy+=px*1.22*k;ts.push({t:l,f:c.font,col,y:yy-px*.2*k,x:tx})}};
+        put(t||'','800 # Montserrat',36,'#fff');put(s||'','600 # Montserrat',27,'#dfe3ff');
+        const h=Math.max(yy-y0+pad,96*k),off=(h-(yy-y0+pad))/2;
+        const [wd,dt]=d.split(/\s+(?=\d)/);
+        ops.push({box:[0,y0,IW,h],r:20*k,col:'#ffffff1f'},{box:[0,y0,dw,h],r:20*k,col:ac});
+        ops.push({t:(wd||'').toUpperCase(),f:'800 '+Math.round(24*k)+'px Montserrat',col:c2,y:y0+h/2-(dt?8*k:-8*k),cx:dw/2,mw:dw-12});
+        if(dt)ops.push({t:dt,f:'800 '+Math.round(40*k)+'px Montserrat',col:c2,y:y0+h/2+32*k,cx:dw/2,mw:dw-12});
+        for(const o of ts)ops.push({...o,y:o.y+off});
+        y+=h+16*k;
+      }
+    }else{
+      text(a.who,'600 # Montserrat',44,1.25,'#fff',30);
+      if(a.date||a.time){y+=40*k;ops.push({box:[0,y,120*k,8*k],r:4*k,col:ac});y+=8*k}
+      text(a.date,'800 # Montserrat',50,1.2,'#fff',28);
+      text(a.time,'800 # Montserrat',50,1.2,ac,14);
+      text(a.place,'600 # Montserrat',34,1.3,'#e4e7f7',22);
+    }
+    text(a.extra,'500 # Montserrat',32,1.35,'#e4e7f7',24);
+    if(y>avail&&!last)continue;
+    const y0=a.m==='wk'?top+Math.max(0,(avail-y)*.35):Math.max(top,bot-y-10);
+    for(const o of ops){c.fillStyle=o.col;
+      if(o.box){c.beginPath();c.roundRect(M+o.box[0],y0+o.box[1],o.box[2],o.box[3],o.r);c.fill();continue}
+      c.font=o.f;c.letterSpacing=o.ls||'0px';if(o.cx!=null){c.textAlign='center';c.fillText(o.t,M+o.cx,y0+o.y,o.mw);c.textAlign='left'}else c.fillText(o.t,M+(o.x||0),y0+o.y)}
+    c.letterSpacing='0px';return;
+  }
+}
+const artCaption=a=>a.m==='wk'?['*'+a.title+'*',a.date,'',...(a.list||'').split('\n').filter(Boolean).map(l=>'• '+l.split('|').map(x=>x.trim()).filter(Boolean).join(' · ')),a.extra&&'\n'+a.extra].filter(x=>x!==undefined&&x!==false).join('\n').trim()
+  :['*'+a.title+'*',a.top,a.who,'',[a.date,a.time].filter(Boolean).join(' · ')&&'📅 '+[a.date,a.time].filter(Boolean).join(' · '),a.place&&'📍 '+a.place,a.extra&&'\n'+a.extra].filter((x,i)=>x||i===3).join('\n').trim();
+function editArt(a){
+  if(!a)return toast('Não encontrei esse evento.');
+  let fk=ui.afk in AFMT?ui.afk:'feed';
+  const F=[['top','Texto de cima'],['title',a.m==='wk'?'Título':'Título'],...(a.m==='wk'?[['date','Período']]:[['who','Pregador(a) ou convidado(a)'],['date','Data'],['time','Horário'],['place','Local']])];
+  shell('Criar arte','Para baixar ou compartilhar',
+    '<div class="chips" id="a-fm">'+Object.entries(AFMT).map(([k,f])=>'<button class="chip" data-af="'+k+'">'+f.l+'</button>').join('')+'</div><p class="note" id="a-fs"></p>'+
+    '<canvas id="a-cv" role="img" aria-label="Prévia da arte" style="display:block;margin:0 auto;max-width:100%;max-height:52vh;border-radius:12px"></canvas>'+
+    '<div class="foot"><button class="btn pri" id="a-sh" hidden>Compartilhar</button><button class="btn" id="a-dl">Baixar</button><button class="btn" id="a-cp">Copiar legenda</button></div>'+
+    '<label class="f">Cor</label><div class="chips" id="a-co">'+Object.entries(ACOR).map(([k,v])=>'<button class="chip" data-ac="'+k+'"><i style="display:inline-block;width:14px;height:14px;border-radius:9px;margin-right:6px;vertical-align:-2px;background:'+v[1]+'"></i>'+v[0]+'</button>').join('')+'</div>'+
+    '<label class="f" for="a-ph">Foto de fundo (opcional)</label><input class="i" type="file" id="a-ph" accept="image/*">'+
+    '<div id="a-pc" hidden>'+[['zoom','Aproximar',1,3],['px','Mover na horizontal',0,1],['py','Mover na vertical',0,1]].map(([k,l,mn,mx])=>'<label class="f" for="a-'+k+'">'+l+'</label><input type="range" id="a-'+k+'" data-ar="'+k+'" min="'+mn+'" max="'+mx+'" step="0.01" value="'+(k==='zoom'?1:.5)+'" style="width:100%;min-height:36px">').join('')+'<div class="foot"><button class="btn" id="a-nf">Tirar foto</button></div></div>'+
+    F.map(([k,l])=>fld('a-f-'+k,l,a[k],' data-at="'+k+'"')).join('')+
+    (a.m==='wk'?'<label class="f" for="a-f-list">Eventos (um por linha: dia | nome | detalhes)</label><textarea class="i" id="a-f-list" data-at="list" style="min-height:150px">'+esc(a.list)+'</textarea>':'')+
+    '<label class="f" for="a-f-extra">Texto extra (opcional)</label><textarea class="i" id="a-f-extra" data-at="extra" style="min-height:70px">'+esc(a.extra)+'</textarea>');
+  openSheet=null;
+  const cv=$('a-cv'),root=$('sheet').querySelector('.sheet');
+  const paint=()=>{if(!cv.isConnected)return;drawArt(cv,a,fk);
+    root.querySelectorAll('[data-af]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.af===fk));root.querySelectorAll('[data-ac]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ac===a.cor));
+    $('a-fs').textContent=AFMT[fk].s+' · '+AFMT[fk].w+' × '+AFMT[fk].h;$('a-pc').hidden=!a.img};
+  let raf=0;const soon=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(paint)};
+  // as fontes precisam estar carregadas antes de desenhar no canvas
+  paint();Promise.all(["700 90px 'Playfair Display'",'500 30px Montserrat','600 30px Montserrat','700 30px Montserrat','800 30px Montserrat'].map(f=>document.fonts.load(f,'Aã'))).then(paint,()=>{});
+  const name=()=>'arte-'+(norm(a.title).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'igreja')+'-'+fk+'.jpg';
+  const file=()=>{drawArt(cv,a,fk);return new File([dataBlob(cv.toDataURL('image/jpeg',.93))],name(),{type:'image/jpeg'})};
+  try{$('a-sh').hidden=!navigator.canShare?.({files:[new File(['x'],'x.jpg',{type:'image/jpeg'})]})}catch(e){}
+  $('a-sh').onclick=()=>navigator.share({files:[file()]}).catch(e=>{if(e?.name!=='AbortError')toast('Não consegui compartilhar. Use Baixar.')});
+  $('a-dl').onclick=()=>{const u=URL.createObjectURL(file()),l=document.createElement('a');l.href=u;l.download=name();document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+  $('a-cp').onclick=()=>navigator.clipboard.writeText(artCaption(a)).then(()=>toast('Legenda copiada.'),()=>toast('Não consegui copiar a legenda.'));
+  root.addEventListener('input',e=>{const t=e.target;if(t.dataset.at)a[t.dataset.at]=t.value;else if(t.dataset.ar)a[t.dataset.ar]=+t.value;else return;soon()});
+  root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.af){fk=ui.afk=b.dataset.af;keepUI();paint()}else if(b.dataset.ac){a.cor=b.dataset.ac;paint()}});
+  $('a-nf').onclick=()=>{a.img=null;$('a-ph').value='';paint()};
+  $('a-ph').onchange=async()=>{const f=$('a-ph').files[0];if(!f)return;const u=URL.createObjectURL(f);
+    try{const im=new Image();im.src=u;await im.decode();
+      // reduz fotos grandes para a prévia não travar no celular
+      const s=Math.min(1,2600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*s);c.height=Math.round(im.naturalHeight*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+      a.img=c;paint()}catch(e){toast('Não consegui abrir essa foto. Tente uma foto JPG ou PNG.')}finally{URL.revokeObjectURL(u)}};
+}
+$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(!t)return;
+  if(t.dataset.arte)return editArt(artFromEvent(t.dataset.artk,t.dataset.arte));
+  const n=t.dataset.artn;if(!n)return;
+  editArt(n==='blank'?{m:'ev',cor:'azul',top:'',title:'Título da arte',date:'',time:'',who:'',place:artChName(ui.church==='ALL'?'DR':ui.church),extra:''}:artWeek(+n[2]));
+});
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
