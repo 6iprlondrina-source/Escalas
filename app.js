@@ -10,17 +10,19 @@ const BASE_ROLES=[
  {k:'diaconia',l:'Diaconia',d:'Recepção'},{k:'colaborador',l:'Colaborador(a)',d:'Recepção'},{k:'mesa',l:'Mesa',d:'Recepção'},
  {k:'kids',l:'Kids',d:'Infantil'},{k:'infanto',l:'Juniores',d:'Infantil'},{k:'cafe',l:'Café',max:3,n:2,d:'Cozinha'}];
 const DEPS=['Liderança','Louvor','Mídia','Recepção','Infantil','Cozinha'];
-let ROLES=BASE_ROLES,R=Object.fromEntries(BASE_ROLES.map(r=>[r.k,r]));
-function buildRoles(){const ex=(S.cfg&&S.cfg.extraRoles)||[];ROLES=[...BASE_ROLES,...ex.filter(r=>r&&r.k&&!BASE_ROLES.some(b=>b.k===r.k))];R=Object.fromEntries(ROLES.map(r=>[r.k,r]))}
+let ROLES=BASE_ROLES.filter(r=>!['mesa','musicos'].includes(r.k)),R=Object.fromEntries(BASE_ROLES.map(r=>[r.k,r]));
+// funções retiradas: somem das listas e de eventos novos; só aparecem onde ainda há alguém escalado
+const OFF_ROLES=new Set(['mesa','musicos']);
+function buildRoles(){const ex=(S.cfg&&S.cfg.extraRoles)||[];const all=[...BASE_ROLES,...ex.filter(r=>r&&r.k&&!BASE_ROLES.some(b=>b.k===r.k))];R=Object.fromEntries(all.map(r=>[r.k,r]));ROLES=all.filter(r=>!OFF_ROLES.has(r.k))}
 const isMusic=k=>R[k]?.d==='Louvor';
 const deps=()=>[...DEPS,...new Set(ROLES.map(r=>r.d).filter(d=>d&&!DEPS.includes(d)))];
 const backsF=ch=>{const v=cfg().backsF;return v&&ch in v?!!v[ch]:ch==='DR'};
 const TYPES={
  culto:{l:'Culto',roles:['pregador','abertura','ministro','backs','violao','baixo','teclado','bateria','guitarra','multimidia','diaconia','colaborador','kids','cafe']},
- estudo:{l:'Estudo bíblico',roles:['professor','diaconia','colaborador','kids','mesa']},
- oracao:{l:'Reunião de oração',roles:['direcao','colaborador','mesa']},
- mulheres:{l:'Culto de mulheres',roles:['pregador','colaborador','diaconia','mesa','kids'],lab:{pregador:'Pregadora'}},
- jovens:{l:'Oficina de jovens',roles:['direcao','colaborador','multimidia','mesa']},
+ estudo:{l:'Estudo bíblico',roles:['professor','diaconia','colaborador','kids']},
+ oracao:{l:'Reunião de oração',roles:['direcao','colaborador']},
+ mulheres:{l:'Culto de mulheres',roles:['pregador','colaborador','diaconia','kids'],lab:{pregador:'Pregadora'}},
+ jovens:{l:'Oficina de jovens',roles:['direcao','colaborador','multimidia']},
  ensaio:{l:'Ensaio',roles:['ministro','backs','violao','baixo','teclado','bateria','guitarra']},
  outro:{l:'Outro evento',roles:['direcao','colaborador']}};
 const WD=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
@@ -85,7 +87,7 @@ const pname=(id,k)=>{const p=S.people[id];if(!p)return '?';return (p.title&&k&&R
 const monthEvents=(ym,church)=>Object.entries(S.events).map(([id,e])=>({id,...e})).filter(e=>e.date?.startsWith(ym)&&(church==='ALL'||!church||e.church===church))
   .sort((a,b)=>a.date.localeCompare(b.date)||(a.church==='DR'?-1:1)-(b.church==='DR'?-1:1)||Object.keys(TYPES).indexOf(a.type)-Object.keys(TYPES).indexOf(b.type));
 const roleLabel=(e,k)=>TYPES[e.type]?.lab?.[k]||R[k]?.l||k;
-const evRoles=e=>e.roles||TYPES[e.type]?.roles||[];
+const evRoles=e=>(e.roles||TYPES[e.type]?.roles||[]).filter(k=>!OFF_ROLES.has(k)||(e.a?.[k]||[]).length);
 function evTitle(e){
   const d=pd(e.date);
   if(e.title)return e.title;
@@ -453,7 +455,7 @@ function teamsBlock(e){
    '<div style="display:flex;gap:8px;margin-top:8px"><input class="i" id="tmn" placeholder="Nome do time (ex.: Louvor A)" style="flex:1"><button class="btn" id="tm-save">Salvar como time</button></div>';
 }
 function bindTeams(evId,e,grab,draw){
-  $('sheet').querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{grab();const t=S.teams[b.dataset.tm];if(!t)return;e.a=e.a||{};for(const[k,v]of Object.entries(t.a||{})){if(!e.roles.includes(k))e.roles=ROLES.map(r=>r.k).filter(x=>x===k||e.roles.includes(x));e.a[k]=[...v]}draw();toast('Time '+t.name+' aplicado. Toque em Salvar.')});
+  $('sheet').querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{grab();const t=S.teams[b.dataset.tm];if(!t)return;e.a=e.a||{};for(const[k,v]of Object.entries(t.a||{})){if(OFF_ROLES.has(k))continue;if(!e.roles.includes(k))e.roles=ROLES.map(r=>r.k).filter(x=>x===k||e.roles.includes(x));e.a[k]=[...v]}draw();toast('Time '+t.name+' aplicado. Toque em Salvar.')});
   const sv=$('tm-save');if(sv)sv.onclick=()=>{grab();const n=$('tmn').value.trim();if(!n)return toast('Dê um nome ao time.');const a={};for(const[k,v]of Object.entries(e.a||{}))if(v.length&&['Louvor','Mídia'].includes(R[k]?.d))a[k]=[...v];if(!Object.keys(a).length)return toast('Escale o louvor ou a mídia antes de salvar o time.');write('teams',uid('t'),{name:n,church:e.church,a});toast('Time '+n+' salvo.')};
 }
 function vFuncoes(){
