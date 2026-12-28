@@ -153,7 +153,7 @@ function evCard(e,im){
 }
 function vEscala(iss){
   const evs=monthEvents(ui.ym,ui.church),im=issueMap(iss);
-  const act='<div class="actions"><button class="btn pri" id="a-add">+ Evento</button><button class="btn" id="a-gen">Gerar mês</button><button class="btn" id="a-sug">Sugerir nomes</button><button class="btn" id="a-img">Imagem p/ WhatsApp</button><button class="btn" id="a-txt">Copiar texto</button></div>';
+  const act='<div class="actions"><button class="btn pri" id="a-add">+ Evento</button><button class="btn" id="a-gen">Gerar mês</button><button class="btn" id="a-sug">Sugerir nomes</button><button class="btn" id="a-art">Arte</button><button class="btn" id="a-img">Imagem p/ WhatsApp</button><button class="btn" id="a-txt">Copiar texto</button></div>';
   if(!evs.length)return act+'<div class="empty"><b>Nenhum evento neste mês</b>Toque em <b style="display:inline">Gerar mês</b> para criar os cultos de domingo e os estudos da semana de '+(ui.church==='ALL'?'cada igreja':CH[ui.church])+', ou adicione um evento.</div>';
   const sun=evs.filter(e=>e.type==='culto'),oth=evs.filter(e=>e.type!=='culto');
   return act+'<div class="legend"><span class="nm w3">folga ou regra</span><span class="nm w2">duas igrejas no mesmo horário</span><span class="nm w1">acumula funções</span></div>'+
@@ -782,7 +782,7 @@ const defCh=(m)=>{const c=ui.church==='ALL'?'DR':ui.church;return lim&&m&&!modCh
 const fld=(id,l,v,extra)=>'<label class="f" for="'+id+'">'+l+'</label><input class="i" id="'+id+'" value="'+esc(v||'')+'"'+(extra||'')+'>';
 const val=id=>($(id)?.value||'').trim();
 
-const MODS=[['mem','members','Membros'],['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro'],['ext','ext','Agenda'],['art','ext','Artes']];
+const MODS=[['mem','members','Membros'],['vis','visitors','Visitantes'],['kids','kids','Crianças'],['docs','docs','Estudos e docs'],['fin','fin','Financeiro'],['ext','ext','Agenda']];
 const modOk=c=>!lim||(c!=='ext'&&c!=='members'&&(lim[c]||[]).length>0);
 function vIgreja(){
   const mods=MODS.filter(m=>modOk(m[1]));
@@ -791,7 +791,7 @@ function vIgreja(){
   subColl(MODS.find(m=>m[0]===cur)[1]);
   const head=lim?'<div class="vh"><h1>Olá'+(lim.name?', '+esc(lim.name.split(' ')[0]):'')+'!</h1><p>Conectado como '+esc(fbUser?.email||'')+' · <button class="lnk" id="g-out3">Sair</button></p></div>':'';
   const sub=mods.length>1?'<div class="seg2 sc">'+mods.map(([k,,l])=>'<button data-ig="'+k+'" aria-pressed="'+(cur===k)+'">'+l+'</button>').join('')+'</div>':'';
-  return head+sub+({mem:vMem,vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin,ext:vExt,art:vArt}[cur])();
+  return head+sub+({mem:vMem,vis:vVisitantes,kids:vKids,docs:vDocs,fin:vFin,ext:vExt}[cur])();
 }
 const modCh=c=>lim?(lim[c]||[]):['DR','GP'];
 // visitantes
@@ -1308,19 +1308,29 @@ const AEND={DR:'Rua Manoel Pereira, 60'};
 const AIC={date:'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',time:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2',place:'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21zM12 7a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5',price:'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5M6 9v.1M18 15v.1',pix:'M12 3l9 9-9 9-9-9zM8.500 12L12 8.500 15.500 12 12 15.500z'};
 const ACT={mulheres:'rosa',jovens:'mar',ext:'terra',oracao:'roxo'};
 const wkOf=n=>{const s=new Date(today.getFullYear(),today.getMonth(),today.getDate()-today.getDay()+7*n);return [0,1,2,3,4,5,6].map(i=>fd(new Date(s.getFullYear(),s.getMonth(),s.getDate()+i)))};
-const artChName=c=>c==='EXT'?'':'VI IPR Londrina · '+(CH[c]||c);
+// eventos do mês aberto na Escala; no mês atual, só os que ainda não passaram
 function artEvents(){
-  const t0=fd(today),to=fd(new Date(today.getFullYear(),today.getMonth(),today.getDate()+60));
-  const own=Object.entries(S.events).filter(([,e])=>e.date>=t0&&e.date<=to&&e.type!=='ensaio'&&!e.hide&&(ui.church==='ALL'||e.church===ui.church)).map(([id,e])=>({id,k:'events',date:e.date,time:e.time,title:agTitle(e),church:e.church,type:e.type}));
-  const ext=Object.entries(S.ext).filter(([,x])=>x.date&&(x.end||x.date)>=t0&&x.date<=to).map(([id,x])=>({id,k:'ext',date:x.date,time:x.time,title:x.title,church:'EXT',host:x.host,type:'ext'}));
+  const t0=fd(today),ym=ui.ym,from=ym===t0.slice(0,7)?t0:ym+'-01';
+  const own=monthEvents(ym,ui.church).filter(e=>e.date>=from&&e.type!=='ensaio'&&!e.hide).map(e=>({id:e.id,k:'events',date:e.date,time:e.time,title:agTitle(e),church:e.church}));
+  const ext=Object.entries(S.ext).filter(([,x])=>x.date&&(x.end||x.date)>=from&&x.date.slice(0,7)<=ym).map(([id,x])=>({id,k:'ext',date:x.date,time:x.time,title:x.title,church:'EXT',host:x.host}));
   return [...own,...ext].sort(agSort);
 }
-function vArt(){
-  const evs=artEvents();
-  return '<p class="note">Escolha um evento e a arte já vem preenchida. Depois é só trocar textos, cor e foto, e baixar ou compartilhar.</p>'+
-   '<div class="actions"><button class="btn pri" data-artn="blank">+ Arte em branco</button><button class="btn" data-artn="wk0">Programação desta semana</button><button class="btn" data-artn="wk1">Programação da próxima semana</button></div>'+
-   (evs.length?'<h3 class="sec">Próximos eventos</h3>'+evs.map(e=>'<button class="prow" data-arte="'+esc(e.id)+'" data-artk="'+e.k+'"><span class="pn">'+esc(e.title)+'<small>'+esc([WD[pd(e.date).getDay()]+', '+dd(e.date)+'/'+mm(e.date),e.time,e.church==='EXT'?e.host:CH[e.church]].filter(Boolean).join(' · '))+'</small></span><span class="fl g">Criar arte</span></button>').join('')
-    :'<div class="empty"><b>Nenhum evento nos próximos 60 dias</b>Cadastre em Escala ou em Agenda, ou comece por uma arte em branco.</div>');
+function artSheet(){
+  const evs=artEvents(),mn=MO[+ui.ym.slice(5)-1];
+  shell('Arte','Para Instagram, WhatsApp e Facebook',
+   '<div class="actions" style="margin-bottom:0"><button class="btn pri" data-artn="blank">Arte em branco</button><button class="btn" data-artn="wk0">Programação desta semana</button><button class="btn" data-artn="wk1">Programação da próxima semana</button>'+(ui.church==='ALL'?'':'<button class="btn" data-artn="mes">Programação de '+mn+'</button>')+'</div>'+
+   // o mês das duas igrejas juntas tem linhas demais e ficaria ilegível
+   (ui.church==='ALL'?'<p class="note">Para a programação do mês inteiro, feche e escolha Del Rey ou Guilherme Pires no topo.</p>':'')+
+   '<h3 class="sec">Ou escolha um evento de '+mn+'</h3>'+
+   (evs.length?evs.map(e=>'<button class="prow" style="background:var(--row)" data-arte="'+esc(e.id)+'" data-artk="'+e.k+'"><span class="pn">'+esc(e.title)+'<small>'+esc([WD[pd(e.date).getDay()]+', '+dd(e.date)+'/'+mm(e.date),e.time,e.church==='EXT'?e.host:CH[e.church]].filter(Boolean).join(' · '))+'</small></span></button>').join('')
+    :'<p class="note">Nenhum evento para divulgar neste mês. Comece por uma arte em branco.</p>'));
+  openSheet=null;
+  $('sheet').querySelector('.sheet').addEventListener('click',ev=>{const t=ev.target.closest('button');if(!t)return;
+    if(t.dataset.arte)return editArt(artFromEvent(t.dataset.artk,t.dataset.arte));
+    const n=t.dataset.artn;if(!n)return;
+    const a=n==='blank'?{m:'ev',cor:'azul',top:'',title:'Título da arte',date:'',time:'',who:'',role:'',place:'',addr:'',extra:''}:n==='mes'?artMonth():artWeek(+n[2]);
+    if(a.m==='wk'&&!a.list)return toast('Não há eventos cadastrados nesse período.');editArt(a);
+  });
 }
 const artDate=(d,end)=>end&&end!==d?dd(d)+'/'+mm(d)+' a '+dd(end)+'/'+mm(end):WD[pd(d).getDay()]+', '+(+dd(d))+' de '+MO[+mm(d)-1].toLowerCase();
 function artFromEvent(k,id){
@@ -1329,12 +1339,13 @@ function artFromEvent(k,id){
   const rk=['pregador','professor','direcao'].find(r=>e.a?.[r]?.length);
   return {m:'ev',cor:ACT[e.type]||'azul',top:e.tag||'',title:agTitle(e),date:artDate(e.date),time:e.time||'',who:rk?e.a[rk].map(p=>pname(p,rk)).join(' e '):'',role:rk?roleLabel(e,rk):'',place:ALOC[e.church]||'',addr:AEND[e.church]||'',extra:e.pubInfo||''};
 }
-function artWeek(n){
-  const ds=wkOf(n),ch=ui.church;
-  const L=agendaItems().filter(x=>ds.some(d=>x.date===d||(x.end&&x.date<=d&&x.end>=d))&&(ch==='ALL'||x.church===ch));
-  return {m:'wk',cor:'azul',top:ch==='ALL'?'VI IPR Londrina':artChName(ch),title:'Programação da semana',date:dd(ds[0])+'/'+mm(ds[0])+' a '+dd(ds[6])+'/'+mm(ds[6]),
+function artList(ds,title,date){
+  const ch=ui.church,L=agendaItems().filter(x=>x.date<=ds[ds.length-1]&&(x.end||x.date)>=ds[0]&&(ch==='ALL'||x.church===ch));
+  return {m:'wk',cor:'azul',top:ch==='ALL'?'':CH[ch],title,date,
     list:L.map(x=>{const d=x.date<ds[0]?ds[0]:x.date;return WD[pd(d).getDay()].slice(0,3)+' '+dd(d)+'/'+mm(d)+' | '+x.title+' | '+[x.time,x.church==='EXT'?x.host:ch==='ALL'?CH[x.church]:''].filter(Boolean).join(' · ')}).join('\n'),extra:''};
 }
+function artWeek(n){const ds=wkOf(n);return artList(ds,'Programação da semana',dd(ds[0])+'/'+mm(ds[0])+' a '+dd(ds[6])+'/'+mm(ds[6]))}
+function artMonth(){const [y,m]=ui.ym.split('-').map(Number);return artList([ui.ym+'-01',fd(new Date(y,m,0))],'Programação de '+MO[m-1],String(y))}
 // quebra o texto na largura; palavra maior que a linha é cortada em pedaços
 function artWrap(c,txt,w){
   const out=[];
@@ -1461,11 +1472,7 @@ function editArt(a){
       a[key]=c;paint()}catch(e){toast('Não consegui abrir essa foto. Tente uma foto JPG ou PNG.')}finally{URL.revokeObjectURL(u)}};
   $('a-ph').onchange=load('a-ph','img');if($('a-pw'))$('a-pw').onchange=load('a-pw','pic');
 }
-$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(!t)return;
-  if(t.dataset.arte)return editArt(artFromEvent(t.dataset.artk,t.dataset.arte));
-  const n=t.dataset.artn;if(!n)return;
-  editArt(n==='blank'?{m:'ev',cor:'azul',top:'',title:'Título da arte',date:'',time:'',who:'',role:'',place:'',addr:'',extra:''}:artWeek(+n[2]));
-});
+$('main').addEventListener('click',ev=>{if(ev.target.closest('#a-art'))artSheet()});
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
