@@ -1304,7 +1304,7 @@ const AFMT={feed:{l:'Instagram',s:'Feed do Instagram e do Facebook',w:1080,h:135
 const ACOR={azul:['Azul','#2a3aa0','#10142a','#ffd24a'],roxo:['Roxo','#5b3bb8','#1b1236','#ffd24a'],preto:['Preto','#2a1f4d','#08070d','#a98bff'],rosa:['Rosa','#b8437f','#3a1238','#ffe1ef'],cafe:['Café','#7d4f3c','#2b1a1c','#f3b98a'],verde:['Verde','#1f7a55','#0c2a20','#ffd24a'],mar:['Turquesa','#0f8f8a','#0b2540','#d8f7c8'],terra:['Laranja','#c9602b','#35161a','#ffe2b0']};
 // endereço que já sai preenchido quando o evento é na igreja
 const ALOC={DR:'Jardim Del Rey',GP:'Guilherme Pires'};
-const AEND={DR:'Rua Manoel Pereira, 60'};
+const AEND={DR:'Rua Manoel Pereira, 60',GP:'Rua Messias de Oliveira, 108'};
 const AIC={date:'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',time:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2',place:'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21zM12 7a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5',price:'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5M6 9v.1M18 15v.1',pix:'M12 3l9 9-9 9-9-9zM8.500 12L12 8.500 15.500 12 12 15.500z'};
 const ACT={mulheres:'rosa',jovens:'mar',ext:'terra',oracao:'roxo'};
 const wkOf=n=>{const s=new Date(today.getFullYear(),today.getMonth(),today.getDate()-today.getDay()+7*n);return [0,1,2,3,4,5,6].map(i=>fd(new Date(s.getFullYear(),s.getMonth(),s.getDate()+i)))};
