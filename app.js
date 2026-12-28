@@ -1368,10 +1368,8 @@ function drawArt(cv,a,fk){
     c.fillStyle=c2+(wk||a.pic?'b8':'50');c.fillRect(0,0,W,H);
     const o=c.createLinearGradient(0,0,0,H);o.addColorStop(0,c2+'c8');o.addColorStop(.28,c2+'30');o.addColorStop(.5,c2+'99');o.addColorStop(.75,c2+'e6');o.addColorStop(1,c2);c.fillStyle=o;c.fillRect(0,0,W,H);
   }else if(lg?.naturalWidth){c.globalAlpha=.07;const h=H*.62;c.drawImage(lg,W-h*.8,F.t*.4,h*.92,h);c.globalAlpha=1}
-  if(lg?.naturalWidth)c.drawImage(lg,M,F.t,82,89);
-  c.fillStyle='#fff';c.font='800 24px Montserrat';c.letterSpacing='2px';c.fillText('SEXTA IGREJA PRESBITERIANA',M+104,F.t+28);c.fillText('RENOVADA',M+104,F.t+56);
-  c.font='600 19px Montserrat';c.letterSpacing='5px';c.fillStyle=ac;c.fillText('DE LONDRINA',M+104,F.t+84);c.letterSpacing='0px';
-  const top=F.t+89+36,bot=H-F.b,avail=bot-top;
+  // hs é a escala do cabeçalho; em 1.65 o nome da igreja ocupa a largura toda
+  const bot=H-F.b,topOf=hs=>F.t+89*hs+36;
   // k encolhe tudo junto até caber na área livre; a foto do convidado usa o espaço que sobrar
   const layout=(k,D)=>{
     const ops=[];let y=0,vh=0;
@@ -1397,7 +1395,7 @@ function drawArt(cv,a,fk){
     // cartões com ícone, como os do app
     const cards=row=>{const gap=16*k,sum=row.reduce((s,x)=>s+x[3],0);let x=0,mh=0;const made=row.map(([ic,lb,v,wt,s2])=>{
         const w=(IW-gap*(row.length-1))*wt/sum,tx=x+104*k,tw=w-128*k,ts=[];let h=20*k,px=36;
-        c.font='800 36px Montserrat';const big=Math.max(...v.split(/\s+/).map(z=>c.measureText(z).width))*k;if(big>tw)px=Math.max(20,36*tw/big);
+        c.font='800 36px Montserrat';const big=Math.max(...v.split(/\s+/).map(z=>c.measureText(z).width))*k;if(big>tw)px=Math.max(18,35*tw/big);
         for(const [t,f,p,lh,col] of [[lb.toUpperCase(),'700 # Montserrat',19,1.35,ac],[v,'800 # Montserrat',px,1.18,'#fff'],[s2||'','600 # Montserrat',27,1.3,'#e4e7f7']]){if(!t)continue;const L=lines(t,f,p,lh,tw);for(const l of L.l){h+=L.h;ts.push({t:l,f:L.f,col,y:h-L.h*.24,x:tx})}}
         h+=20*k;const o={x,w,h,ts,ic};x+=w+gap;mh=Math.max(mh,h);return o});
       for(const m of made){ops.push({box:[m.x,y,m.w,mh],r:24*k,col:'#ffffff24'},{ic:m.ic,x:m.x+22*k,y:y+mh/2-31*k,s:62*k});for(const t of m.ts)ops.push({...t,y:t.y+y+(mh-m.h)/2})}
@@ -1418,16 +1416,24 @@ function drawArt(cv,a,fk){
       }
     }else{
       y+=32*k;const m=/^([^,]+(?:-feira)?),\s*(.+)$/.exec(a.date||'');
-      const r1=[];if(a.date)r1.push(['date',m?m[1]:'Data',m?m[2]:a.date,1.25]);if(a.time)r1.push(['time','Horário',a.time,1]);if(r1.length)cards(r1);
+      const r1=[];if(a.date)r1.push(['date',m?m[1]:'Data',m?m[2]:a.date,1.6]);if(a.time)r1.push(['time','Horário',a.time,1]);if(r1.length)cards(r1);
       if(a.place||a.addr)cards([['place','Local',a.place||a.addr,1,a.place?a.addr:'']]);
       const r3=[];if(a.price)r3.push(['price','Investimento',a.price,1]);if(a.pix)r3.push(['pix','Chave Pix',a.pix,1.5]);if(r3.length)cards(r3);
     }
     text(a.extra,'500 # Montserrat',30,1.35,'#e4e7f7',8);
     return {ops,y,vh};
   };
-  let L;
-  out:for(let k=1;;k-=.05){for(const D of a.pic&&!wk?[560,500,440,380,320,260].map(d=>d*Math.max(k,.7)):[0]){L=layout(k,D);if(L.y+L.vh<=avail||k<=.35)break out}}
-  const {ops,y,vh}=L,y0=wk?top+vh+Math.max(0,(avail-vh-y)*.3):Math.max(top+vh,bot-y);
+  const big=!a.img&&!a.pic,fits=(L,hs)=>L.y+L.vh<=bot-topOf(hs),Ds=a.pic&&!wk?[560,500,440,380,320,260]:[0];
+  let L=null,hs=1;
+  // primeiro o maior cabeçalho em que o texto cabe sem encolher
+  for(const h of [1.65,1.5,1.35,1.2,1]){for(const D of Ds){if(h>1&&D&&D<380)continue;const t=layout(1,D);if(fits(t,h)){L=t;hs=h;break}}if(L)break}
+  // sem foto, o texto também cresce para ocupar o vão
+  if(L&&big)for(let k=1.05;k<=1.36;k+=.05){const t=layout(k,0);if(!fits(t,hs))break;L=t}
+  if(!L)out:for(let k=.95;;k-=.05)for(const D of Ds){L=layout(k,D*Math.max(k,.7));if(fits(L,1)||k<=.35)break out}
+  if(lg?.naturalWidth)c.drawImage(lg,M,F.t,82*hs,89*hs);
+  c.fillStyle='#fff';c.font='800 '+24*hs+'px Montserrat';c.letterSpacing=2*hs+'px';c.fillText('SEXTA IGREJA PRESBITERIANA',M+104*hs,F.t+28*hs);c.fillText('RENOVADA',M+104*hs,F.t+56*hs);
+  c.font='600 '+19*hs+'px Montserrat';c.letterSpacing=5*hs+'px';c.fillStyle=ac;c.fillText('DE LONDRINA',M+104*hs,F.t+84*hs);c.letterSpacing='0px';
+  const top=topOf(hs),{ops,y,vh}=L,free=Math.max(0,bot-top-vh-y),y0=top+vh+free*(wk?.3:big?.55:1);
   for(const o of ops){const by=o.top?top:y0;c.fillStyle=o.col;
     if(o.pic){const r=o.pic/2,cx=M+o.x+r,cy=by+r;c.save();c.beginPath();c.arc(cx,cy,r,0,7);c.fillStyle=ac;c.fill();c.beginPath();c.arc(cx,cy,r-9,0,7);c.fillStyle=c1;c.fill();c.clip();artCover(c,a.pic,cx-r+9,cy-r+9,2*r-18,2*r-18,a.wzoom,a.wx,a.wy);c.restore();continue}
     if(o.box){c.beginPath();c.roundRect(M+o.box[0],by+o.box[1],o.box[2],o.box[3],o.r);c.fill();continue}
