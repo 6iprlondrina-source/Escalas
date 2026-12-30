@@ -134,6 +134,7 @@ function issueMap(list){const m={};for(const x of list)if(x.e&&!x.ok){const key=
 // ---------- render ----------
 function render(force){
   buildRoles();
+  if(typeof lim!=='undefined'&&lim&&(lim.escalas||[]).length&&(ui.tab==='ajustes'||(ui.tab==='igreja'&&document.body.classList.contains('lime-noig'))))ui.tab='escala';
   for(const c of['DR','GP','ALL'])$('c-'+c).setAttribute('aria-pressed',ui.church===c);
   const[y,m]=ui.ym.split('-').map(Number);$('mlabel').textContent=MO[m-1]+' '+y;
   document.querySelectorAll('nav.tabs button').forEach(b=>b.dataset.t===ui.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
@@ -288,7 +289,7 @@ function editPerson(pid){
     (pid?linkBlock(pid):'')+'<label class="f" for="pob">Observações</label><input class="i" id="pob" value="'+esc(p.obs)+'">'+
     (evs.length?'<label class="f">Escalas no mês</label>'+evs.map(e=>'<div class="note">'+dd(e.date)+'/'+mm(e.date)+' · '+e.church+' · '+esc(evTitle(e))+': '+esc(evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid)).map(k=>roleLabel(e,k)).join(', '))+'</div>').join(''):'')+
     '<div class="foot">'+(isNew?'':'<button class="btn dan" id="pdel">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>')+'<button class="btn pri" id="pok">Salvar</button></div>');
-    const grab=()=>{p.name=$('pn').value.trim();p.title=$('ptt').value.trim();p.phone=$('pph').value.trim();p.obs=$('pob').value.trim()};
+    const grab=()=>{p.name=$('pn').value.trim();p.title=$('ptt').value.trim();p.phone=(typeof lim!=='undefined'&&lim)?ph0:$('pph').value.trim();p.obs=$('pob').value.trim()};
     if(pid)bindLink(pid);
     $('sheet').querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{grab();p.sex=b.dataset.sx;draw()});
     $('sheet').querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{grab();const c=b.dataset.pc;p.churches=p.churches.includes(c)?p.churches.filter(x=>x!==c):[...p.churches,c];draw()});
@@ -643,7 +644,7 @@ function bootAdmin(){
     const em=(u.email||'').toLowerCase();
     if(ADMINS.includes(em))return startDb(fs);
     const deny=()=>showLogin('A conta '+em+' não tem acesso a esta área. Se você é voluntário, use o link pessoal que recebeu pelo WhatsApp.');
-    fs.doc('acl/'+em).get().then(d=>{if(!d.exists)return deny();const a=d.data(),o={name:a.name||''};let any=false;for(const k of['visitors','kids','docs','fin']){o[k]=(Array.isArray(a[k])?a[k]:[]).filter(c=>c==='DR'||c==='GP');if(o[k].length)any=true}any?startLim(fs,o):deny()},deny);
+    fs.doc('acl/'+em).get().then(d=>{if(!d.exists)return deny();const a=d.data(),o={name:a.name||''};let any=false;for(const k of['escalas','visitors','kids','docs','fin']){o[k]=(Array.isArray(a[k])?a[k]:[]).filter(c=>c==='DR'||c==='GP');if(o[k].length)any=true}any?startLim(fs,o):deny()},deny);
   });
 }
 function showLogin(msg){
@@ -653,7 +654,7 @@ function showLogin(msg){
   $('g-in').onclick=async()=>{const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await firebase.auth().signInWithPopup(p)}catch(e){if(/popup/.test(e?.code||''))firebase.auth().signInWithRedirect(p);else toast('Não consegui entrar: '+(e?.code||'erro'))}};
   if($('g-out'))$('g-out').onclick=()=>firebase.auth().signOut();
 }
-function startDb(fs){
+function startDb(fs,limited){
   if(db)return;
   db=fs;mode='loading';document.body.classList.remove('nologin');
   $('main').innerHTML='<div class="empty"><b>Carregando escalas…</b>Conectando ao banco de dados.</div>';
@@ -662,10 +663,10 @@ function startDb(fs){
   const done=k=>{loaded[k]=1;if(loaded.people&&loaded.events&&loaded.cfg){clearTimeout(t);if(mode==='loading')mode='db';render();schedPub()}else if(mode==='loading'&&loaded.people&&loaded.events)render()};
   const coll=k=>db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;if(!s.metadata.fromCache)done(k);else render();schedPub()},err);
   coll('people');coll('events');
-  for(const k of['teams','songs','contacts','resp'])db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;render()},()=>{});
+  for(const k of(limited?['teams','songs','resp']:['teams','songs','contacts','resp']))db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;render()},()=>{});
   db.collection('links').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.links=o;if(!s.metadata.fromCache)linksReady=true;schedPub()},()=>{});
   db.collection('pub').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=JSON.stringify(d.data().items||[])+'|'+(d.data().name||'')+'|'+JSON.stringify(d.data().info||{})+'|'+(d.data().churches||[]).join(',');S.pub=o;if(!s.metadata.fromCache)pubReady=true;schedPub()},()=>{});
-  subOn.ext=1;db.collection('ext').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.ext=o;if(!s.metadata.fromCache)extReady=true;schedPub();if(ui.tab==='igreja')render()},()=>{});
+  if(limited)extReady=true;else subOn.ext=1;if(!limited)db.collection('ext').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.ext=o;if(!s.metadata.fromCache)extReady=true;schedPub();if(ui.tab==='igreja')render()},()=>{});
   db.doc('config/main').onSnapshot(s=>{S.cfg=s.exists?Object.assign({},s.data()):null;if(!s.metadata.fromCache)done('cfg');schedPub()},()=>done('cfg'));
 }
 
@@ -686,7 +687,7 @@ function pubFor(pid){
 let pubT=null,pubBusy=false;
 function schedPub(){clearTimeout(pubT);pubT=setTimeout(syncPub,1500)}
 async function syncPub(){
-  if(mode!=='db'||lim||!pubReady||!linksReady||!extReady||pubBusy||!db)return;
+  if(mode!=='db'||(lim&&!(lim.escalas||[]).length)||!pubReady||!linksReady||!extReady||pubBusy||!db)return;
   pubBusy=true;
   try{
     let b=db.batch(),n=0;
@@ -698,6 +699,7 @@ async function syncPub(){
       if(S.pub[t]!==key){b.set(db.doc('pub/'+t),{...p,upd:Date.now()});S.pub[t]=key;n++}
       if(n>=400)await flush();
     }
+    if(lim){await flush();pubBusy=false;return}
     {const items=agendaItems(),key=JSON.stringify(items)+'||{}';if(S.pub[AG_ID]!==key){b.set(db.doc('pub/'+AG_ID),{items,upd:Date.now()});S.pub[AG_ID]=key;n++}}
     // links de pessoas apagadas
     const live=new Set(Object.values(S.links).map(x=>x.t));
@@ -1083,7 +1085,7 @@ function editFin(id,type){
   };
   openSheet=null;draw();
 }
-const ACLM=[['visitors','Visitantes'],['kids','Crianças'],['docs','Estudos e docs'],['fin','Financeiro']];
+const ACLM=[['escalas','Escalas'],['visitors','Visitantes'],['kids','Crianças'],['docs','Estudos e docs'],['fin','Financeiro']];
 function vAcl(){
   return '<h3 class="sec">Acessos dos responsáveis</h3><p class="note">Cada responsável entra neste mesmo endereço com a conta Google dele e vê só as áreas e igrejas marcadas. Escalas, telefones e ajustes continuam só com você.</p>'+
    Object.entries(S.acl).map(([em,a])=>'<div class="drow"><span class="dopen"><b>'+esc(a.name||em)+'</b><small>'+esc(em)+'</small><small>'+esc(ACLM.filter(([k])=>(a[k]||[]).length).map(([k,l])=>l+' ('+a[k].join(', ')+')').join(' · ')||'Sem áreas')+'</small></span><button class="btn sm" data-acled="'+esc(em)+'">Editar</button><button class="btn sm dan" data-acldel="'+esc(em)+'">Remover</button></div>').join('')+
@@ -1117,6 +1119,16 @@ function bindFin(){
 }
 bindFin();
 function startLim(fs,acl){
+  if((acl.escalas||[]).length){
+    // responsável pelas escalas: abas Escala, Pessoas, Culto e Painel (sem Ajustes nem telefones)
+    lim=acl;document.body.classList.remove('nologin');document.body.classList.add('lime');
+    if(!['visitors','kids','docs','fin'].some(k=>(acl[k]||[]).length))document.body.classList.add('lime-noig');
+    const chs=['DR','GP'].filter(c=>ACLM.some(([k])=>(acl[k]||[]).includes(c)));
+    const ech=acl.escalas;if(!ech.includes(ui.church))ui.church=ech.length>1?'ALL':ech[0];
+    for(const c of['DR','GP'])$('c-'+c).hidden=!chs.includes(c);$('c-ALL').hidden=chs.length<2;
+    if(ui.tab==='ajustes'||ui.tab==='igreja')ui.tab='escala';
+    return startDb(fs,true);
+  }
   lim=acl;db=fs;mode='db';document.body.classList.remove('nologin');document.body.classList.add('lim');
   const chs=['DR','GP'].filter(c=>ACLM.some(([k])=>(acl[k]||[]).includes(c)));
   if(!chs.includes(ui.church))ui.church=chs.length>1?'ALL':chs[0];

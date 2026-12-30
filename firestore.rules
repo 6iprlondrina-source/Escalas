@@ -17,6 +17,13 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && (ch in areas(mod) || (ch == 'ALL' && mod != 'fin' && areas(mod).size() > 0));
     }
+    // Responsável pelas escalas: lê toda a escala (para ver conflitos entre igrejas) e edita só a da sua igreja.
+    function escAny() {
+      return request.auth != null && request.auth.token.email_verified == true && areas('escalas').size() > 0;
+    }
+    function escCan(ch) {
+      return request.auth != null && request.auth.token.email_verified == true && ch in areas('escalas');
+    }
     match /{document=**} {
       allow read, write: if isAdmin();
     }
@@ -56,11 +63,35 @@ service cloud.firestore {
         && request.resource.data.get('marital', '') is string && request.resource.data.get('marital', '').size() <= 30
         && request.resource.data.get('job', '') is string && request.resource.data.get('job', '').size() <= 60;
     }
+    match /events/{id} {
+      allow read: if escAny();
+      allow create: if escCan(request.resource.data.church);
+      allow delete: if escCan(resource.data.church);
+      allow update: if escCan(resource.data.church) && escCan(request.resource.data.church);
+    }
+    match /people/{id} {
+      allow read, create, update: if escAny();
+    }
+    match /teams/{id} {
+      allow read, write: if escAny();
+    }
+    match /songs/{id} {
+      allow read, write: if escAny();
+    }
+    match /config/main {
+      allow read: if escAny();
+    }
+    match /links/{id} {
+      allow read, create: if escAny();
+    }
     match /pub/{token} {
       allow get: if token.size() >= 20;
+      allow list: if escAny();
+      allow create, update: if escAny() && token != 'agenda-publica-vi-ipr-londrina';
     }
     match /resp/{token} {
       allow get: if token.size() >= 20;
+      allow list: if escAny();
       allow create, update: if token.size() >= 20
         && exists(/databases/$(database)/documents/pub/$(token))
         && request.resource.data.keys().hasOnly(['a', 'at'])
