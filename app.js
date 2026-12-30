@@ -1238,7 +1238,7 @@ function vMem(){
   const head0=()=>'<div class="actions"><button class="btn pri" id="mem-add">+ Membro</button></div>'+
    '<div class="kpis">'+[[all.length,'membros',(all.length-nb.length)+' batizados · '+nb.length+' não batizados'],[late.length,'sem contato há 60+ dias','Toque em Cuidado pastoral'],[bd.length,'aniversariantes em '+MO[+mon-1],''],[afs.length,'afastados','']].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
    wkBox+'<input class="i" id="mq" placeholder="Buscar membro" value="'+esc(ui.mq||'')+'">'+
-   '<div class="chips hs" style="margin:10px 0 14px">'+[['care','Cuidado pastoral'],['pray','Oração'],['bday','Aniversariantes ('+bd.length+')'],['all','Todos ('+all.length+')'],['nb','Não batizados ('+nb.length+')'],['away','Afastados ('+afs.length+')']].map(([k,l])=>'<button class="chip" data-mf="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join('')+'</div>';
+   '<div class="chips hs" style="margin:10px 0 14px">'+[['care','Cuidado pastoral'],['pray','Oração'],['sig','Cadastros'+(Object.keys(S.signup||{}).length?' ('+Object.keys(S.signup).length+')':'')],['bday','Aniversariantes ('+bd.length+')'],['all','Todos ('+all.length+')'],['nb','Não batizados ('+nb.length+')'],['away','Afastados ('+afs.length+')']].map(([k,l])=>'<button class="chip" data-mf="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join('')+'</div>';
   if(f==='care')list=list.filter(m=>!m.away).sort((a,b)=>(lastC(a)||'0').localeCompare(lastC(b)||'0')||norm(a.name).localeCompare(norm(b.name)));
   else if(f==='bday')list=list.filter(m=>(m.bday||'').startsWith(mon+'-')).sort((a,b)=>a.bday.localeCompare(b.bday));
   else if(f==='nb')list=list.filter(m=>!m.bap);
@@ -1250,6 +1250,7 @@ function vMem(){
   const wk=[];for(let i=0;i<7;i++){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i),k=String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');for(const m of all)if(m.bday===k&&!m.away)wk.push([i,m])}
   const wkBox=wk.length?'<h3 class="sec">Aniversariantes da semana</h3>'+wk.map(([i,m])=>{const wa=memWa(m,'bday');return '<div class="al"><button class="alb" data-mem="'+m.id+'"><b>'+esc(m.name)+'</b><span>'+(i===0?'Hoje':i===1?'Amanhã':'Dia '+bdayTxt(m.bday))+(ui.church==='ALL'?' · '+m.church:'')+'</span></button>'+(wa?'<a class="btn sm wa" target="_blank" rel="noopener" href="'+esc(wa)+'" data-mwa="'+m.id+'" data-bd="1">Parabéns</a>':'')+'</div>'}).join(''):'';
   if(f==='pray')return head0()+vPray();
+  if(f==='sig')return head0()+vSignups();
   return head0()+
    (f==='care'?'<p class="note">Quem está há mais tempo sem contato aparece primeiro. Ao tocar em WhatsApp, o contato de hoje é registrado sozinho.</p>':'')+
    (list.length?list.map(row).join(''):'<div class="empty"><b>Ninguém aqui</b>'+(f==='bday'?'Nenhum aniversariante neste mês.':'Toque em + Membro para cadastrar.')+'</div>')+
@@ -1507,6 +1508,80 @@ function editArt(a){
   $('a-ph').onchange=load('a-ph','img');if($('a-pw'))$('a-pw').onchange=load('a-pw','pic');
 }
 $('main').addEventListener('click',ev=>{if(ev.target.closest('#a-art'))artSheet()});
+// ---------- cadastro pelo próprio membro (link público #cadastro) ----------
+// O formulário só cria um pedido em signup/{id}; ninguém de fora lê nada. O admin revisa em Membros → Cadastros.
+S.signup={};
+const SIG_URL=()=>APP_URL()+'#cadastro';
+function bootSignup(){
+  document.body.classList.add('vol');document.querySelector('.brand b').textContent='Cadastro de membros';document.title='Cadastro · VI IPR Londrina';
+  const fs=fbInit();if(!fs)return;
+  const pre=(location.hash.match(/^#cadastro=(DR|GP)$/)||[])[1]||'';
+  const f={kind:'novo',church:pre,bap:null};
+  const opt=(id,arr,v)=>arr.map(([k,l])=>'<button type="button" class="chip" data-'+id+'="'+k+'" aria-pressed="'+(v===k)+'">'+l+'</button>').join('');
+  const draw=()=>{
+    $('main').innerHTML='<div class="vh"><h1>Cadastro de membros</h1><p>Preencha seus dados para a secretaria da VI IPR Londrina. Se você já é membro, use este formulário para atualizar seus dados.</p></div>'+
+     '<div class="card" style="padding:16px">'+
+     '<label class="f">Você é</label><div class="chips">'+opt('sk',[['novo','Novo membro'],['atualizar','Já sou membro e quero atualizar']],f.kind)+'</div>'+
+     fld('s-n','Nome completo',f.name,' autocomplete="name" maxlength="100"')+
+     '<label class="f">Igreja</label><div class="chips">'+opt('sc',[['DR','Del Rey'],['GP','Guilherme Pires']],f.church)+'</div>'+
+     fld('s-p','WhatsApp (com DDD)',f.phone,' inputmode="tel" autocomplete="tel" placeholder="(43) 90000-0000" maxlength="20"')+
+     fld('s-b','Data de nascimento',f.birth,' type="date"')+
+     '<label class="f">Você é batizado(a)?</label><div class="chips">'+opt('sb',[['1','Sim'],['0','Não']],f.bap===null?'':f.bap?'1':'0')+'</div>'+
+     (f.bap?fld('s-bd','Data do batismo (se souber)',f.bapDate,' type="date"')+fld('s-bw','Onde e por quem foi batizado(a) (opcional)',f.bapWhere,' maxlength="200" placeholder="Ex.: Na 6ª Igreja, pelo Pr. Thiago"'):'')+
+     '<label class="f" for="s-o">Quer contar mais alguma coisa? (opcional)</label><textarea class="i" id="s-o" maxlength="500" style="min-height:80px">'+esc(f.obs||'')+'</textarea>'+
+     '<label class="ckl"><input type="checkbox" id="s-ok"'+(f.ok?' checked':'')+'> Autorizo a VI IPR Londrina a guardar estes dados para o cuidado pastoral e a organização da igreja.</label>'+
+     '<div class="foot"><button class="btn pri" id="s-go">Enviar</button></div></div>'+
+     '<div class="lgpd"><b>Privacidade</b><p>Seus dados ficam guardados com segurança e só a coordenação da igreja tem acesso. Não pedimos CPF nem endereço. Para corrigir ou apagar seus dados, fale com a secretaria.</p></div>';
+  };
+  const grab=()=>{f.name=val('s-n');f.phone=val('s-p');f.birth=val('s-b');if($('s-bd')){f.bapDate=val('s-bd');f.bapWhere=val('s-bw')}f.obs=($('s-o')?.value||'').trim();f.ok=$('s-ok')?.checked};
+  draw();
+  $('main').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
+    if(b.dataset.sk){grab();f.kind=b.dataset.sk;return draw()}
+    if(b.dataset.sc){grab();f.church=b.dataset.sc;return draw()}
+    if(b.dataset.sb){grab();f.bap=b.dataset.sb==='1';return draw()}
+    if(b.id==='s-go'){grab();
+      if(f.name.length<3||!/\s/.test(f.name))return toast('Digite seu nome completo.');
+      if(!f.church)return toast('Escolha a sua igreja.');
+      if(f.phone&&!waNum(f.phone))return toast('Confira o WhatsApp com DDD.');
+      if(f.bap===null)return toast('Responda se você é batizado(a).');
+      if(!f.ok)return toast('Marque a autorização para enviar.');
+      const bm=/^\d{4}-\d\d-\d\d$/.test(f.birth||'')?f.birth:'';
+      const doc={name:f.name.slice(0,100),church:f.church,phone:(f.phone||'').replace(/[^\d+]/g,'').slice(0,20),bday:bm?bm.slice(5):'',byear:bm?+bm.slice(0,4):0,bap:!!f.bap,bapDate:f.bap&&/^\d{4}-\d\d-\d\d$/.test(f.bapDate||'')?f.bapDate:'',bapWhere:f.bap?(f.bapWhere||'').slice(0,200):'',kind:f.kind,obs:(f.obs||'').slice(0,500),at:Date.now()};
+      b.disabled=true;b.textContent='Enviando…';
+      try{await fs.collection('signup').add(doc);
+        $('main').innerHTML='<div class="empty"><b>Obrigado, '+esc(f.name.split(' ')[0])+'!</b>Seus dados foram enviados para a secretaria da igreja.</div>';
+      }catch(e){b.disabled=false;b.textContent='Enviar';toast('Não consegui enviar. Verifique a internet e tente de novo.')}
+    }
+  });
+}
+// ---------- admin: cadastros recebidos ----------
+function sigMatch(s){const ix=memByName(),id=findMem(s.name,ix);if(id)return id;const n=waNum(s.phone);if(!n)return '';for(const[mid,m]of Object.entries(S.members))if(waNum(m.phone)===n)return mid;return ''}
+function vSignups(){
+  subColl('signup');
+  const list=Object.entries(S.signup).map(([id,s])=>({id,...s})).sort((a,b)=>(b.at||0)-(a.at||0));
+  return '<div class="linkbox">'+esc(SIG_URL())+'</div><div class="foot" style="margin-top:8px"><button class="btn" id="sig-copy">Copiar link</button><a class="btn wa" style="flex:1" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Olá! Para fazer ou atualizar seu cadastro de membro da VI IPR Londrina, preencha por aqui: '+SIG_URL())+'">Enviar no WhatsApp</a></div>'+
+   '<p class="note">Qualquer pessoa com o link pode enviar o formulário. Nada entra na lista de membros sem você aprovar aqui.</p>'+
+   (list.length?list.map(s=>{const mid=sigMatch(s),m=mid&&S.members[mid];
+     return '<div class="pday"><div class="pdh"><b>'+esc(s.name)+'</b><span class="fl '+(s.kind==='novo'?'o':'y')+'">'+(s.kind==='novo'?'Novo':'Atualizar')+'</span></div>'+
+      '<div class="pfam">'+esc([CH[s.church],s.phone&&('WhatsApp '+s.phone),s.bday&&('Nasc. '+bdayTxt(s.bday)+(s.byear?'/'+s.byear:'')),s.bap?'Batizado(a)'+(s.bapDate?' em '+brDate(s.bapDate):''):'Não batizado(a)'].filter(Boolean).join(' · '))+
+      (s.bapWhere?'<small>'+esc(s.bapWhere)+'</small>':'')+(s.obs?'<small>'+esc(s.obs)+'</small>':'')+'<small>Enviado em '+brDate(fd(new Date(s.at||0)))+'</small></div>'+
+      '<div class="foot" style="margin-top:8px">'+(m?'<button class="btn pri" data-sigup="'+s.id+'" data-mid="'+mid+'">Atualizar a ficha de '+esc(m.name.split(' ')[0])+'</button><button class="btn" data-signew="'+s.id+'">Criar como novo</button>':'<button class="btn pri" data-signew="'+s.id+'">Adicionar como membro</button>')+'<button class="btn dan" data-sigdel="'+s.id+'">Descartar</button></div></div>'}).join('')
+   :'<div class="empty"><b>Nenhum cadastro recebido</b>Envie o link acima para os membros.</div>');
+}
+function sigApply(sid,mid){
+  const s=S.signup[sid];if(!s)return;
+  const m=mid?JSON.parse(JSON.stringify(S.members[mid])):{care:[],away:false,prayer:'',obs:''};
+  m.name=s.name;m.church=s.church;if(s.phone)m.phone=s.phone;if(s.bday){m.bday=s.bday;if(s.byear)m.byear=s.byear}
+  m.bap=!!s.bap;if(s.bap){if(s.bapDate)m.bapDate=s.bapDate;if(s.bapWhere)m.bapNote=s.bapWhere}
+  if(s.obs)m.obs=(m.obs?m.obs+'\n':'')+'Cadastro ('+brDate(fd(new Date(s.at||Date.now())))+'): '+s.obs;
+  write('members',mid||uid('m'),m);write('signup',sid,null);render();toast(mid?'Ficha atualizada.':'Membro adicionado.');
+}
+$('main').addEventListener('click',ev=>{if(ui.tab!=='igreja')return;const t=ev.target.closest('button');if(!t)return;
+  if(t.id==='sig-copy')return navigator.clipboard.writeText(SIG_URL()).then(()=>toast('Link copiado.'),()=>toast('Selecione e copie o link.'));
+  if(t.dataset.sigup)return sigApply(t.dataset.sigup,t.dataset.mid);
+  if(t.dataset.signew)return sigApply(t.dataset.signew,'');
+  if(t.dataset.sigdel){if(t.dataset.c!=='1'){t.dataset.c='1';t.textContent='Toque de novo';return}write('signup',t.dataset.sigdel,null);render();toast('Cadastro descartado.')}
+});
 
 function importSheet(){
   shell('Importar backup','Escolha o arquivo de backup (.json) ou cole o texto. Itens com o mesmo código serão substituídos.','<input class="i" type="file" id="bkf" accept=".json,application/json,text/plain"><label class="f" for="bkt">Ou cole o texto</label><textarea class="i" id="bkt" style="min-height:30vh"></textarea><div class="foot"><button class="btn pri" id="bkgo">Importar</button></div>');openSheet=null;
@@ -1517,5 +1592,5 @@ function importSheet(){
       if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast('Importado: '+(Object.entries(cnt).map(([k,v])=>k==='pray'?NM[k]:v+' '+(NM[k]||k)).join(', ')||'nada')+'.');render()}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vm=location.hash.match(/^#v=([A-Za-z0-9_-]{20,})(?:&m=(\d{4}-\d\d))?$/)||[],vt=vm[1];
-if(vt)bootVol(vt,vm[2]);else if(location.hash==='#agenda')bootAgenda();else{render();bootAdmin()}
+if(vt)bootVol(vt,vm[2]);else if(location.hash==='#agenda')bootAgenda();else if(/^#cadastro(=(DR|GP))?$/.test(location.hash))bootSignup();else{render();bootAdmin()}
 }
