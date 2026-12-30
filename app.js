@@ -13,7 +13,8 @@ const DEPS=['Liderança','Louvor','Mídia','Recepção','Infantil','Cozinha'];
 let ROLES=BASE_ROLES.filter(r=>!['mesa','musicos'].includes(r.k)),R=Object.fromEntries(BASE_ROLES.map(r=>[r.k,r]));
 // funções retiradas: somem das listas e de eventos novos; só aparecem onde ainda há alguém escalado
 const OFF_ROLES=new Set(['mesa','musicos']);
-function buildRoles(){const ex=(S.cfg&&S.cfg.extraRoles)||[];const all=[...BASE_ROLES,...ex.filter(r=>r&&r.k&&!BASE_ROLES.some(b=>b.k===r.k))];R=Object.fromEntries(all.map(r=>[r.k,r]));ROLES=all.filter(r=>!OFF_ROLES.has(r.k))}
+const offList=c=>Array.isArray(c&&c.offRoles)?c.offRoles:['mesa','musicos'];
+function buildRoles(){const ex=(S.cfg&&S.cfg.extraRoles)||[];OFF_ROLES.clear();for(const k of offList(S.cfg))OFF_ROLES.add(k);const all=[...BASE_ROLES,...ex.filter(r=>r&&r.k&&!BASE_ROLES.some(b=>b.k===r.k))];R=Object.fromEntries(all.map(r=>[r.k,r]));ROLES=all.filter(r=>!OFF_ROLES.has(r.k))}
 const isMusic=k=>R[k]?.d==='Louvor';
 const deps=()=>[...DEPS,...new Set(ROLES.map(r=>r.d).filter(d=>d&&!DEPS.includes(d)))];
 const backsF=ch=>{const v=cfg().backsF;return v&&ch in v?!!v[ch]:ch==='DR'};
@@ -467,6 +468,7 @@ function vFuncoes(){
   const inf=cfg().roleInfo||{};
   return '<h3 class="sec">Departamentos e funções</h3><p class="note">Toque numa função para escrever o que se espera dela e o checklist. Isso aparece na hora de escalar e vai junto na mensagem do WhatsApp.</p>'+
    deps().map(d=>{const rs=ROLES.filter(r=>r.d===d);if(!rs.length)return '';return '<div class="dep"><b>'+esc(d)+'</b><div class="chips">'+rs.map(r=>'<button class="chip" data-role-ed="'+r.k+'">'+esc(r.l)+((inf[r.k]?.check||[]).length?' ✓':'')+'</button>').join('')+'</div></div>'}).join('')+
+   (()=>{const off=[...OFF_ROLES].filter(k=>R[k]);return off.length?'<div class="dep"><b>Funções apagadas</b><p class="note">Não aparecem mais nos eventos nem nas sugestões. Toque para restaurar.</p><div class="chips">'+off.map(k=>'<button class="chip" data-role-res="'+k+'">↺ '+esc(R[k].l)+'</button>').join('')+'</div></div>':''})()+
    '<div class="foot"><button class="btn" id="role-add">+ Nova função</button></div>';
 }
 function vTimes(){
@@ -482,7 +484,7 @@ function editRole(k){
    (isBase?'':'<label class="f" for="rl-n">Nome</label><input class="i" id="rl-n" value="'+esc(r.l)+'"><label class="f" for="rl-d">Departamento</label><input class="i" id="rl-d" list="rl-dl" value="'+esc(r.d||'')+'"><datalist id="rl-dl">'+deps().map(d=>'<option value="'+esc(d)+'">').join('')+'</datalist><label class="f" for="rl-m">Quantas pessoas no máximo</label><input class="i" id="rl-m" type="number" min="1" max="10" value="'+(r.max||1)+'">')+
    '<label class="f" for="rl-desc">O que se espera</label><textarea class="i" id="rl-desc" placeholder="Ex.: Chegar 30 min antes e receber as pessoas na porta">'+esc(info.desc||'')+'</textarea>'+
    '<label class="f" for="rl-ck">Checklist (um item por linha)</label><textarea class="i" id="rl-ck" placeholder="Conferir água do púlpito&#10;Ligar ar-condicionado">'+esc((info.check||[]).join('\n'))+'</textarea>'+
-   '<div class="foot">'+(ex?'<button class="btn dan" id="rl-del">Apagar função</button>':'')+'<button class="btn pri" id="rl-ok">Salvar</button></div>');
+   '<div class="foot">'+(k?'<button class="btn dan" id="rl-del">Apagar função</button>':'')+'<button class="btn pri" id="rl-ok">Salvar</button></div>');
   openSheet=null;
   $('rl-ok').onclick=()=>{
     let key=k;
@@ -491,7 +493,10 @@ function editRole(k){
       const o={k:key,l:n,d,max:mx};const i=c.extraRoles.findIndex(x=>x.k===key);if(i>=0)c.extraRoles[i]=o;else c.extraRoles.push(o)}
     c.roleInfo[key]={desc:$('rl-desc').value.trim(),check:$('rl-ck').value.split('\n').map(x=>x.trim()).filter(Boolean)};
     saveCfg(c);closeSheet();render();toast('Função salva.')};
-  if($('rl-del'))$('rl-del').onclick=()=>{c.extraRoles=c.extraRoles.filter(x=>x.k!==k);delete c.roleInfo[k];saveCfg(c);closeSheet();render();toast('Função apagada.')};
+  if($('rl-del'))$('rl-del').onclick=()=>{const b=$('rl-del');
+    if(!b.dataset.ok){const today=new Date().toISOString().slice(0,10),fut=Object.values(S.events).filter(e=>e.date>=today&&(e.a?.[k]||[]).length).length;
+      b.dataset.ok=1;b.textContent='Confirmar: apagar';toast(fut?'Ainda há '+fut+' evento(s) futuro(s) com alguém nessa função. Eles continuam mostrando a pessoa até você tirá-la.':'Toque de novo para confirmar.');return}
+    const o=offList(c).filter(x=>x!==k);o.push(k);c.offRoles=o;saveCfg(c);closeSheet();render();toast('Função apagada. Dá para restaurar em Ajustes.')};
 }
 
 // ---------- cronograma e repertório ----------
@@ -604,6 +609,7 @@ $('main').addEventListener('click',ev=>{
   if(t.dataset.song)return editSong(t.dataset.song);
   if('sf' in t.dataset){ui.sf=t.dataset.sf;return render()}
   if(t.dataset.roleEd)return editRole(t.dataset.roleEd);
+  if(t.dataset.roleRes){const c=JSON.parse(JSON.stringify(cfg()));c.offRoles=offList(c).filter(x=>x!==t.dataset.roleRes);saveCfg(c);render();return toast('Função restaurada.')}
   if(t.dataset.tmdel){if(ui.tmdel!==t.dataset.tmdel){ui.tmdel=t.dataset.tmdel;return render()}write('teams',t.dataset.tmdel,null);ui.tmdel='';toast('Time apagado.');return render()}
   if(t.dataset.person)return editPerson(t.dataset.person);
   if('rf' in t.dataset){ui.roleF=t.dataset.rf;return render()}
