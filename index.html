@@ -213,6 +213,12 @@ button.dopen{background:none;border:0;text-align:left;font:inherit;padding:0;cur
 .pdh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.pdh b{font-size:16px}
 .pfam{padding:7px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5}.pfam small{display:block;color:var(--mut)}
 .pfam .lnk{font:inherit;font-weight:600;padding:0;background:none;border:0;color:var(--acTx);cursor:pointer;text-align:left}
+.ucal{background:var(--card);border-radius:16px;padding:12px}
+.uh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.uh b{font-size:16px}
+.ug{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.ug i{font-style:normal;font-size:12px;font-weight:700;color:var(--mut);padding:4px 0}
+.uc{position:relative;border:0;border-radius:10px;background:var(--row2);padding:10px 0;font:600 15px inherit;font-family:inherit;color:var(--ink);cursor:pointer}
+.uc:disabled{opacity:.35;cursor:default}.uc.ev::after{content:'';position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--ac)}
+.uc.off{background:var(--red);color:#fff;text-decoration:line-through}.uc.off.ev::after{background:#fff}
 </style>
 </head>
 <body>
@@ -242,7 +248,7 @@ button.dopen{background:none;border:0;text-align:left;font:inherit;padding:0;cur
 <script src="lib/firebase-app-compat.js"></script>
 <script src="lib/firebase-auth-compat.js"></script>
 <script src="lib/firebase-firestore-compat.js"></script>
-<script src="config.js?v=1798549969"></script>
-<script src="app.js?v=1798549969"></script>
+<script src="config.js?v=1798627061"></script>
+<script src="app.js?v=1798627061"></script>
 </body>
 </html>

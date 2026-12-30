@@ -39,7 +39,11 @@ const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const dd=s=>s.slice(8,10), mm=s=>s.slice(5,7);
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const today=new Date();
-const offE=(P,d,ch)=>(P.off||[]).map(x=>{const[dt,sc,c]=x.split('|');return{dt,sc:sc||'all',ch:c||''}}).filter(o=>o.dt===d&&(!o.ch||!ch||o.ch===ch));
+// dias indisponíveis informados pela própria pessoa no link (resp/{token}.a, chave off|AAAA-MM-DD)
+const pidCache=new WeakMap();
+function pidOfP(P){if(P.id&&S.people[P.id])return P.id;if(pidCache.has(P))return pidCache.get(P);for(const[id,x]of Object.entries(S.people))pidCache.set(x,id);return pidCache.get(P)||''}
+function vOff(pid){const t=S.links?.[pid]?.t,a=t&&S.resp?.[t]?.a;if(!a)return [];return Object.keys(a).filter(k=>k.startsWith('off|')&&a[k]?.s==='off').map(k=>k.slice(4)).sort()}
+const offE=(P,d,ch)=>[...(P.off||[]),...vOff(pidOfP(P))].map(x=>{const[dt,sc,c]=x.split('|');return{dt,sc:sc||'all',ch:c||''}}).filter(o=>o.dt===d&&(!o.ch||!ch||o.ch===ch));
 const isOff=(P,d,k,ch)=>offE(P,d,ch).some(o=>o.sc==='all'||(o.sc==='louvor'&&isMusic(k)));
 const offScope=(P,d,ch)=>{const o=offE(P,d,ch);return o.some(x=>x.sc==='all')?'all':o.length?'louvor':null};
 
@@ -279,7 +283,7 @@ function editPerson(pid){
     '<label class="f">Sexo</label><div class="chips">'+[['F','Mulher'],['M','Homem']].map(([v,l])=>'<button class="chip" data-sx="'+v+'" aria-pressed="'+(p.sex===v)+'">'+l+'</button>').join('')+'</div>'+
     '<label class="f">Igrejas</label><div class="chips">'+['DR','GP'].map(c=>'<button class="chip" data-pc="'+c+'" aria-pressed="'+p.churches.includes(c)+'">'+CH[c]+'</button>').join('')+'</div>'+
     '<label class="f">Funções</label><div class="chips">'+ROLES.map(r=>'<button class="chip" data-pr="'+r.k+'" aria-pressed="'+p.roles.includes(r.k)+'">'+esc(r.l)+'</button>').join('')+'</div>'+
-    '<label class="f" for="poff">Folgas e ausências</label><div style="display:flex;gap:8px"><input class="i" type="date" id="poff" style="flex:1"><button class="btn" id="poff-add">Adicionar</button></div><label class="ckl"><input type="checkbox" id="poff-l"> Folga só do louvor (pode servir em outras funções)</label><label class="f" for="poff-c">Vale para</label><select class="i" id="poff-c"><option value="">As duas igrejas</option><option value="DR">Só Del Rey</option><option value="GP">Só Guilherme Pires</option></select><div class="chips" style="margin-top:8px">'+p.off.slice().sort().map(d=>'<button class="chip" data-od="'+esc(d)+'">'+dd(d)+'/'+mm(d)+'/'+d.slice(2,4)+(d.split('|')[1]==='louvor'?' · só louvor':'')+(d.split('|')[2]?' · '+esc(d.split('|')[2]):'')+' ×</button>').join('')+'</div>'+
+    '<label class="f" for="poff">Folgas e ausências</label><div style="display:flex;gap:8px"><input class="i" type="date" id="poff" style="flex:1"><button class="btn" id="poff-add">Adicionar</button></div><label class="ckl"><input type="checkbox" id="poff-l"> Folga só do louvor (pode servir em outras funções)</label><label class="f" for="poff-c">Vale para</label><select class="i" id="poff-c"><option value="">As duas igrejas</option><option value="DR">Só Del Rey</option><option value="GP">Só Guilherme Pires</option></select><div class="chips" style="margin-top:8px">'+p.off.slice().sort().map(d=>'<button class="chip" data-od="'+esc(d)+'">'+dd(d)+'/'+mm(d)+'/'+d.slice(2,4)+(d.split('|')[1]==='louvor'?' · só louvor':'')+(d.split('|')[2]?' · '+esc(d.split('|')[2]):'')+' ×</button>').join('')+'</div>'+(pid&&vOff(pid).filter(d=>d>=fd(today)).length?'<p class="note" style="margin-top:6px"><b>Informados pela pessoa no link:</b> '+vOff(pid).filter(d=>d>=fd(today)).map(d=>dd(d)+'/'+mm(d)).join(', ')+'. Já contam como folga ao sugerir nomes.</p>':'')+
     '<label class="f" for="pph">WhatsApp (opcional)</label><input class="i" id="pph" inputmode="tel" placeholder="(43) 90000-0000" value="'+esc(p.phone)+'"><p class="note">O telefone fica guardado à parte: só a coordenação (administradores) consegue ver.</p>'+(pid&&evs.length&&waNum(p.phone)?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waLink(pid,p.phone))+'">Enviar escala de '+MO[+ui.ym.slice(5)-1]+' no WhatsApp</a>':'')+
     (pid?linkBlock(pid):'')+'<label class="f" for="pob">Observações</label><input class="i" id="pob" value="'+esc(p.obs)+'">'+
     (evs.length?'<label class="f">Escalas no mês</label>'+evs.map(e=>'<div class="note">'+dd(e.date)+'/'+mm(e.date)+' · '+e.church+' · '+esc(evTitle(e))+': '+esc(evRoles(e).filter(k=>(e.a?.[k]||[]).includes(pid)).map(k=>roleLabel(e,k)).join(', '))+'</div>').join(''):'')+
@@ -660,7 +664,7 @@ function startDb(fs){
   coll('people');coll('events');
   for(const k of['teams','songs','contacts','resp'])db.collection(k).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S[k]=o;render()},()=>{});
   db.collection('links').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.links=o;if(!s.metadata.fromCache)linksReady=true;schedPub()},()=>{});
-  db.collection('pub').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=JSON.stringify(d.data().items||[])+'|'+(d.data().name||'')+'|'+JSON.stringify(d.data().info||{});S.pub=o;if(!s.metadata.fromCache)pubReady=true;schedPub()},()=>{});
+  db.collection('pub').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=JSON.stringify(d.data().items||[])+'|'+(d.data().name||'')+'|'+JSON.stringify(d.data().info||{})+'|'+(d.data().churches||[]).join(',');S.pub=o;if(!s.metadata.fromCache)pubReady=true;schedPub()},()=>{});
   subOn.ext=1;db.collection('ext').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=Object.assign({},d.data());S.ext=o;if(!s.metadata.fromCache)extReady=true;schedPub();if(ui.tab==='igreja')render()},()=>{});
   db.doc('config/main').onSnapshot(s=>{S.cfg=s.exists?Object.assign({},s.data()):null;if(!s.metadata.fromCache)done('cfg');schedPub()},()=>done('cfg'));
 }
@@ -677,7 +681,7 @@ function pubFor(pid){
     return {id:e.id,date:e.date,church:e.church,title:evTitle(e),sub:evSub(e),time:e.time||'',obs:e.obs||'',tag:e.tag||'',type:e.type,rk,roles:rk.map(k=>roleLabel(e,k)),
       team:evRoles(e).filter(k=>(e.a?.[k]||[]).length).map(k=>({l:roleLabel(e,k),n:(e.a[k]||[]).map(p=>pname(p,k))}))};
   });
-  return {name:P.name,first:(P.name||'').replace(/^(Pr|Presb)\.\s*/,'').split(' ')[0],items,info};
+  return {name:P.name,first:(P.name||'').replace(/^(Pr|Presb)\.\s*/,'').split(' ')[0],items,info,churches:(P.churches||[]).filter(c=>c==='DR'||c==='GP')};
 }
 let pubT=null,pubBusy=false;
 function schedPub(){clearTimeout(pubT);pubT=setTimeout(syncPub,1500)}
@@ -690,7 +694,7 @@ async function syncPub(){
     for(const pid of Object.keys(S.people)){
       let t=S.links[pid]?.t;
       if(!t){t=newTok();S.links[pid]={t};b.set(db.doc('links/'+pid),{t});n++}
-      const p=pubFor(pid);const key=JSON.stringify(p.items)+'|'+p.name+'|'+JSON.stringify(p.info);
+      const p=pubFor(pid);const key=JSON.stringify(p.items)+'|'+p.name+'|'+JSON.stringify(p.info)+'|'+p.churches.join(',');
       if(S.pub[t]!==key){b.set(db.doc('pub/'+t),{...p,upd:Date.now()});S.pub[t]=key;n++}
       if(n>=400)await flush();
     }
@@ -733,7 +737,21 @@ function bootVol(tok,ym){
   document.body.classList.add('vol');
   const fs=fbInit();if(!fs)return;
   $('main').innerHTML='<div class="empty"><b>Carregando sua escala…</b></div>';
-  let P=null,A={};
+  let P=null,A={},AG=[],um=null;
+  const offBlock=m=>{
+    // dias em que a pessoa não pode servir: guardados em resp/{token}.a com a chave off|AAAA-MM-DD
+    const t0=fd(today),cm=t0.slice(0,7);um=um||(m<cm?cm:m);
+    const[y,mo]=um.split('-').map(Number),first=new Date(y,mo-1,1),nd=new Date(y,mo,0).getDate(),pad=first.getDay();
+    const lim=fd(new Date(today.getFullYear(),today.getMonth()+4,1)).slice(0,7);
+    const ev=new Set(AG.filter(x=>x.date.startsWith(um)&&(!P.churches||!P.churches.length||P.churches.includes(x.church)||x.church==='ALL')).map(x=>x.date));
+    const cells=[];for(let i=0;i<pad;i++)cells.push('<span></span>');
+    for(let d=1;d<=nd;d++){const ds=um+'-'+String(d).padStart(2,'0'),off=A['off|'+ds]?.s==='off',past=ds<t0;
+      cells.push('<button class="uc'+(off?' off':'')+(ev.has(ds)?' ev':'')+'" data-uo="'+ds+'"'+(past?' disabled':'')+' aria-pressed="'+off+'" aria-label="'+d+(off?' indisponível':'')+'">'+d+'</button>')}
+    const n=Object.keys(A).filter(k=>k.startsWith('off|'+um)&&A[k]?.s==='off').length;
+    return '<h3 class="sec">Dias em que não posso servir</h3><p class="note">Toque nos dias em que você não estará disponível. A coordenação vê isso ao montar a escala. Os dias com ponto têm culto ou reunião.</p>'+
+     '<div class="ucal"><div class="uh"><button class="btn sm" data-um="-1"'+(um<=cm?' disabled':'')+' aria-label="Mês anterior">‹</button><b>'+MO[mo-1]+' '+y+'</b><button class="btn sm" data-um="1"'+(um>=lim?' disabled':'')+' aria-label="Próximo mês">›</button></div>'+
+     '<div class="ug">'+['D','S','T','Q','Q','S','S'].map(x=>'<i>'+x+'</i>').join('')+cells.join('')+'</div><p class="note" style="margin:8px 0 0">'+(n?n+' dia(s) marcado(s) em '+MO[mo-1]+'.':'Nenhum dia marcado em '+MO[mo-1]+'.')+'</p></div>';
+  };
   const draw=()=>{
     if(!P){$('main').innerHTML='<div class="empty"><b>Link inválido ou desatualizado</b>Peça um novo link para a coordenação das escalas.</div>';return}
     const t0=fd(today);
@@ -751,16 +769,21 @@ function bootVol(tok,ym){
     $('main').innerHTML='<div class="vh"><h1>Olá, '+esc(P.first||P.name)+'!</h1><p>'+(up.length?'Esta é a sua escala de '+MO[+m.slice(5)-1]+'. Confirme cada dia ou peça troca com antecedência.':'Você não tem escalas a confirmar em '+MO[+m.slice(5)-1]+'.')+'</p></div>'+
       (up.length?'<div class="grid">'+up.map(x=>card(x)).join('')+'</div>':'')+
       (past.length?'<h3 class="sec">Já passaram</h3><div class="grid">'+past.map(x=>card(x,1)).join('')+'</div>':'')+
+      offBlock(m)+
       '<div class="lgpd"><b>Privacidade</b><p>A VI IPR Londrina usa seu nome, telefone e suas escalas somente para organizar o serviço voluntário. Seu telefone fica visível só para a coordenação e não é compartilhado com ninguém. Para corrigir ou apagar seus dados, fale com a coordenação das escalas.</p><p>Este link é pessoal. Não encaminhe para outras pessoas.</p></div>';
   };
   const save=(id,s,m)=>{const a=Object.assign({},A,{[id]:{s,m:m||'',at:Date.now()}});A=a;draw();fs.doc('resp/'+tok).set({a,at:Date.now()}).then(()=>toast(s==='ok'?'Presença confirmada. Obrigado!':'Pedido de troca enviado para a coordenação.'),()=>toast('Não consegui enviar. Verifique a internet e tente de novo.'))};
   $('main').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
+    if(b.dataset.um){const[y,mo]=um.split('-').map(Number);um=fd(new Date(y,mo-1+(+b.dataset.um),1)).slice(0,7);return draw()}
+    if(b.dataset.uo){const k='off|'+b.dataset.uo,a=Object.assign({},A);if(a[k]?.s==='off')delete a[k];else a[k]={s:'off',at:Date.now()};A=a;draw();
+      fs.doc('resp/'+tok).set({a,at:Date.now()}).then(()=>toast(a[k]?'Dia marcado como indisponível.':'Dia liberado.'),()=>toast('Não consegui salvar. Verifique a internet e tente de novo.'));return}
     if(b.dataset.ok)return save(b.dataset.ok,'ok');
     if(b.dataset.tr){const id=b.dataset.tr,box=$('tf-'+id);if(box.innerHTML){box.innerHTML='';return}box.innerHTML='<label class="f" for="tm-'+esc(id)+'">Motivo ou sugestão de quem pode trocar (opcional)</label><textarea class="i" id="tm-'+esc(id)+'" maxlength="300">'+esc(A[id]?.m||'')+'</textarea><div class="foot"><button class="btn pri" data-trs="'+esc(id)+'">Enviar pedido de troca</button></div>';return}
     if(b.dataset.trs){const id=b.dataset.trs;return save(id,'troca',($('tm-'+id)?.value||'').trim().slice(0,300))}
   });
   const tm=setTimeout(()=>{if(!P)$('main').innerHTML='<div class="empty"><b>Ainda carregando…</b>Verifique a internet.</div>'},10000);
   fs.doc('pub/'+tok).onSnapshot(s=>{clearTimeout(tm);P=s.exists?s.data():null;draw()},()=>{clearTimeout(tm);P=null;draw()});
+  fs.doc('pub/'+AG_ID).get().then(s=>{AG=s.exists?(s.data().items||[]):[];if(P)draw()},()=>{});
   fs.doc('resp/'+tok).get().then(s=>{if(s.exists){A=Object.assign({},s.data().a||{});if(P)draw()}},()=>{});
 }
 
