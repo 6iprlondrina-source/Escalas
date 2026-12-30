@@ -40,7 +40,7 @@ service cloud.firestore {
     }
     // Cadastro feito pelo próprio membro: qualquer um cria, só o admin lê.
     match /signup/{id} {
-      allow create: if request.resource.data.keys().hasOnly(['name', 'church', 'phone', 'bday', 'byear', 'bap', 'bapDate', 'bapWhere', 'kind', 'obs', 'at'])
+      allow create: if request.resource.data.keys().hasOnly(['name', 'church', 'phone', 'bday', 'byear', 'bap', 'bapDate', 'bapWhere', 'kind', 'obs', 'at', 'marital', 'job'])
         && request.resource.data.keys().hasAll(['name', 'church', 'phone', 'bday', 'byear', 'bap', 'bapDate', 'bapWhere', 'kind', 'obs', 'at'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 100
         && request.resource.data.church in ['DR', 'GP']
@@ -52,7 +52,9 @@ service cloud.firestore {
         && request.resource.data.bapWhere is string && request.resource.data.bapWhere.size() <= 200
         && request.resource.data.kind in ['novo', 'atualizar']
         && request.resource.data.obs is string && request.resource.data.obs.size() <= 500
-        && request.resource.data.at is int;
+        && request.resource.data.at is int
+        && request.resource.data.get('marital', '') is string && request.resource.data.get('marital', '').size() <= 30
+        && request.resource.data.get('job', '') is string && request.resource.data.get('job', '').size() <= 60;
     }
     match /pub/{token} {
       allow get: if token.size() >= 20;

@@ -1218,6 +1218,7 @@ function bootAgenda(){
 }
 // ---------- membros e cuidado pastoral (só admin) ----------
 S.members={};
+const MARITAL=['Solteiro(a)','Casado(a)','União estável','Divorciado(a)','Viúvo(a)'];
 const MHOW=['WhatsApp','Ligação','Visita','Conversa na igreja','Oração'];
 const daysSince=d=>/^\d{4}-\d\d-\d\d$/.test(d||'')?Math.round((pd(fd(today))-pd(d))/864e5):null;
 const lastC=m=>(m.care||[]).reduce((a,c)=>c.d>a?c.d:a,'');
@@ -1273,6 +1274,7 @@ function editMem(id){
     shell(id?m.name:'Novo membro','Membros',
      fld('m-n','Nome',m.name)+'<label class="f" for="m-c">Igreja</label><select class="i" id="m-c">'+['DR','GP'].map(k=>'<option value="'+k+'"'+(m.church===k?' selected':'')+'>'+CH[k]+'</option>').join('')+'</select>'+
      fld('m-p','WhatsApp',m.phone,' inputmode="tel" placeholder="(43) 90000-0000"')+
+     '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div><label class="f" for="m-ms">Estado civil</label><select class="i" id="m-ms"><option value="">—</option>'+MARITAL.map(x=>'<option'+(m.marital===x?' selected':'')+'>'+x+'</option>').join('')+'</select></div><div>'+fld('m-jb','Profissão',m.job,' maxlength="60"')+'</div></div>'+
      '<label class="f">Data de nascimento'+(ageTxt(m)?' · '+ageTxt(m):'')+'</label><div class="grid" style="grid-template-columns:1fr 1.6fr 1.2fr;gap:8px"><select class="i" id="m-bd" aria-label="Dia"><option value="">Dia</option>'+Array.from({length:31},(_,i)=>String(i+1).padStart(2,'0')).map(d=>'<option'+(d===bdd?' selected':'')+'>'+d+'</option>').join('')+'</select><select class="i" id="m-bm" aria-label="Mês"><option value="">Mês</option>'+MO.map((l,i)=>{const v=String(i+1).padStart(2,'0');return '<option value="'+v+'"'+(v===bm?' selected':'')+'>'+l+'</option>'}).join('')+'</select><input class="i" id="m-by" inputmode="numeric" maxlength="4" placeholder="Ano" aria-label="Ano" value="'+(m.byear||'')+'"></div>'+
      '<label class="ckl"><input type="checkbox" id="m-b"'+(m.bap?' checked':'')+'> Batizado(a)</label>'+
      (m.bap?fld('m-bdt','Data do batismo (se souber)',m.bapDate,' type="date"')+fld('m-bn','Sobre o batismo',m.bapNote,' placeholder="Ex.: Batizado pelo Pr. Rocha"'):'<p class="note">Aparece na lista de não batizados.</p>')+
@@ -1281,7 +1283,7 @@ function editMem(id){
      '<label class="f" for="m-o">Observações</label><textarea class="i" id="m-o" style="min-height:70px">'+esc(m.obs||'')+'</textarea>'+
      (id?'<label class="f">Cuidado pastoral</label>'+((m.care||[]).length?m.care.slice(0,20).map(c=>'<div class="tm"><span style="text-transform:none;font-size:14px;color:var(--ink)"><b>'+brDate(c.d)+'</b> · '+esc(c.how||'')+(c.note?'<br><small style="color:var(--mut)">'+esc(c.note)+'</small>':'')+'</span></div>').join(''):'<p class="note">Nenhum contato registrado ainda.</p>')+'<div class="actions" style="margin-top:6px"><button class="btn" id="m-care">✓ Registrar contato</button></div>':'')+
      '<div class="foot">'+(id?'<button class="btn dan" id="m-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="m-ok">Salvar</button></div>');
-    const grab=()=>{m.name=val('m-n');m.church=val('m-c');m.phone=val('m-p');const d=$('m-bd').value,mo=$('m-bm').value;m.bday=d&&mo?mo+'-'+d:'';const y=parseInt(val('m-by'),10);if(y>=1900&&y<=today.getFullYear())m.byear=y;else delete m.byear;m.bap=$('m-b').checked;if($('m-bdt')){m.bapDate=val('m-bdt');m.bapNote=val('m-bn')}m.away=$('m-a').checked;m.prayer=$('m-pr').value.trim();m.obs=$('m-o').value.trim()};
+    const grab=()=>{m.name=val('m-n');m.church=val('m-c');m.phone=val('m-p');m.marital=val('m-ms');m.job=val('m-jb');const d=$('m-bd').value,mo=$('m-bm').value;m.bday=d&&mo?mo+'-'+d:'';const y=parseInt(val('m-by'),10);if(y>=1900&&y<=today.getFullYear())m.byear=y;else delete m.byear;m.bap=$('m-b').checked;if($('m-bdt')){m.bapDate=val('m-bdt');m.bapNote=val('m-bn')}m.away=$('m-a').checked;m.prayer=$('m-pr').value.trim();m.obs=$('m-o').value.trim()};
     $('m-b').onchange=()=>{grab();draw()};
     if($('m-care'))$('m-care').onclick=()=>{grab();careSheet(id,()=>{m.care=JSON.parse(JSON.stringify(S.members[id].care||[]));draw()})};
     $('m-ok').onclick=()=>{grab();if(!m.name)return toast('Digite o nome.');if(m.phone&&!waNum(m.phone))return toast('Confira o telefone com DDD.');write('members',id||uid('m'),m);closeSheet();render();toast('Membro salvo.')};
@@ -1535,6 +1537,8 @@ function bootSignup(){
      '<label class="f">Igreja</label><div class="chips">'+opt('sc',[['DR','Del Rey'],['GP','Guilherme Pires']],f.church)+'</div>'+
      fld('s-p','WhatsApp (com DDD)',f.phone,' inputmode="tel" autocomplete="tel" placeholder="(43) 90000-0000" maxlength="20"')+
      fld('s-b','Data de nascimento',f.birth,' type="date"')+
+     '<label class="f" for="s-ms">Estado civil</label><select class="i" id="s-ms"><option value="">Escolha</option>'+MARITAL.map(x=>'<option'+(f.marital===x?' selected':'')+'>'+x+'</option>').join('')+'</select>'+
+     fld('s-jb','Profissão',f.job,' maxlength="60" placeholder="Ex.: Professora, aposentado, estudante"')+
      '<label class="f">Você é batizado(a)?</label><div class="chips">'+opt('sb',[['1','Sim'],['0','Não']],f.bap===null?'':f.bap?'1':'0')+'</div>'+
      (f.bap?fld('s-bd','Data do batismo (se souber)',f.bapDate,' type="date"')+fld('s-bw','Onde e por quem foi batizado(a) (opcional)',f.bapWhere,' maxlength="200" placeholder="Ex.: Na 6ª Igreja, pelo Pr. Thiago"'):'')+
      '<label class="f" for="s-o">Quer contar mais alguma coisa? (opcional)</label><textarea class="i" id="s-o" maxlength="500" style="min-height:80px">'+esc(f.obs||'')+'</textarea>'+
@@ -1542,7 +1546,7 @@ function bootSignup(){
      '<div class="foot"><button class="btn pri" id="s-go">Enviar</button></div></div>'+
      '<div class="lgpd"><b>Privacidade</b><p>Seus dados ficam guardados com segurança e só a coordenação da igreja tem acesso. Não pedimos CPF nem endereço. Para corrigir ou apagar seus dados, fale com a secretaria.</p></div>';
   };
-  const grab=()=>{f.name=val('s-n');f.phone=val('s-p');f.birth=val('s-b');if($('s-bd')){f.bapDate=val('s-bd');f.bapWhere=val('s-bw')}f.obs=($('s-o')?.value||'').trim();f.ok=$('s-ok')?.checked};
+  const grab=()=>{f.name=val('s-n');f.phone=val('s-p');f.birth=val('s-b');f.marital=val('s-ms');f.job=val('s-jb');if($('s-bd')){f.bapDate=val('s-bd');f.bapWhere=val('s-bw')}f.obs=($('s-o')?.value||'').trim();f.ok=$('s-ok')?.checked};
   draw();
   $('main').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.sk){grab();f.kind=b.dataset.sk;return draw()}
@@ -1557,7 +1561,11 @@ function bootSignup(){
       const bm=/^\d{4}-\d\d-\d\d$/.test(f.birth||'')?f.birth:'';
       const doc={name:f.name.slice(0,100),church:f.church,phone:(f.phone||'').replace(/[^\d+]/g,'').slice(0,20),bday:bm?bm.slice(5):'',byear:bm?+bm.slice(0,4):0,bap:!!f.bap,bapDate:f.bap&&/^\d{4}-\d\d-\d\d$/.test(f.bapDate||'')?f.bapDate:'',bapWhere:f.bap?(f.bapWhere||'').slice(0,200):'',kind:f.kind,obs:(f.obs||'').slice(0,500),at:Date.now()};
       b.disabled=true;b.textContent='Enviando…';
-      try{await fs.collection('signup').add(doc);
+      const extra={marital:MARITAL.includes(f.marital)?f.marital:'',job:(f.job||'').slice(0,60)};
+      try{
+        // regras novas aceitam estado civil e profissão; com as antigas, vão junto da observação
+        try{await fs.collection('signup').add(Object.assign({},doc,extra))}
+        catch(e){if(e?.code!=='permission-denied')throw e;const o=[extra.marital&&'Estado civil: '+extra.marital,extra.job&&'Profissão: '+extra.job,doc.obs].filter(Boolean).join('\n').slice(0,500);await fs.collection('signup').add(Object.assign({},doc,{obs:o}))}
         $('main').innerHTML='<div class="empty"><b>Obrigado, '+esc(f.name.split(' ')[0])+'!</b>Seus dados foram enviados para a secretaria da igreja.</div>';
       }catch(e){b.disabled=false;b.textContent='Enviar';toast('Não consegui enviar. Verifique a internet e tente de novo.')}
     }
@@ -1572,7 +1580,7 @@ function vSignups(){
    '<p class="note">Qualquer pessoa com o link pode enviar o formulário. Nada entra na lista de membros sem você aprovar aqui.</p>'+
    (list.length?list.map(s=>{const mid=sigMatch(s),m=mid&&S.members[mid];
      return '<div class="pday"><div class="pdh"><b>'+esc(s.name)+'</b><span class="fl '+(s.kind==='novo'?'o':'y')+'">'+(s.kind==='novo'?'Novo':'Atualizar')+'</span></div>'+
-      '<div class="pfam">'+esc([CH[s.church],s.phone&&('WhatsApp '+s.phone),s.bday&&('Nasc. '+bdayTxt(s.bday)+(s.byear?'/'+s.byear:'')),s.bap?'Batizado(a)'+(s.bapDate?' em '+brDate(s.bapDate):''):'Não batizado(a)'].filter(Boolean).join(' · '))+
+      '<div class="pfam">'+esc([CH[s.church],s.phone&&('WhatsApp '+s.phone),s.bday&&('Nasc. '+bdayTxt(s.bday)+(s.byear?'/'+s.byear:'')),s.bap?'Batizado(a)'+(s.bapDate?' em '+brDate(s.bapDate):''):'Não batizado(a)',s.marital,s.job].filter(Boolean).join(' · '))+
       (s.bapWhere?'<small>'+esc(s.bapWhere)+'</small>':'')+(s.obs?'<small>'+esc(s.obs)+'</small>':'')+'<small>Enviado em '+brDate(fd(new Date(s.at||0)))+'</small></div>'+
       '<div class="foot" style="margin-top:8px">'+(m?'<button class="btn pri" data-sigup="'+s.id+'" data-mid="'+mid+'">Atualizar a ficha de '+esc(m.name.split(' ')[0])+'</button><button class="btn" data-signew="'+s.id+'">Criar como novo</button>':'<button class="btn pri" data-signew="'+s.id+'">Adicionar como membro</button>')+'<button class="btn dan" data-sigdel="'+s.id+'">Descartar</button></div></div>'}).join('')
    :'<div class="empty"><b>Nenhum cadastro recebido</b>Envie o link acima para os membros.</div>');
@@ -1581,7 +1589,7 @@ function sigApply(sid,mid){
   const s=S.signup[sid];if(!s)return;
   const m=mid?JSON.parse(JSON.stringify(S.members[mid])):{care:[],away:false,prayer:'',obs:''};
   m.name=s.name;m.church=s.church;if(s.phone)m.phone=s.phone;if(s.bday){m.bday=s.bday;if(s.byear)m.byear=s.byear}
-  m.bap=!!s.bap;if(s.bap){if(s.bapDate)m.bapDate=s.bapDate;if(s.bapWhere)m.bapNote=s.bapWhere}
+  if(s.marital)m.marital=s.marital;if(s.job)m.job=s.job;m.bap=!!s.bap;if(s.bap){if(s.bapDate)m.bapDate=s.bapDate;if(s.bapWhere)m.bapNote=s.bapWhere}
   if(s.obs)m.obs=(m.obs?m.obs+'\n':'')+'Cadastro ('+brDate(fd(new Date(s.at||Date.now())))+'): '+s.obs;
   write('members',mid||uid('m'),m);write('signup',sid,null);render();toast(mid?'Ficha atualizada.':'Membro adicionado.');
 }
