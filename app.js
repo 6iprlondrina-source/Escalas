@@ -1235,7 +1235,9 @@ function vMem(){
   const all=memAll(),q=norm(ui.mq||''),f=ui.mf||'care',mon=ui.ym.slice(5);
   const nb=all.filter(m=>!m.bap),afs=all.filter(m=>m.away),late=all.filter(m=>!m.away&&(daysSince(lastC(m))??999)>60),bd=all.filter(m=>(m.bday||'').startsWith(mon+'-'));
   let list=all.filter(m=>!q||norm(m.name).includes(q));
-  const head0=()=>'<div class="actions"><button class="btn pri" id="mem-add">+ Membro</button></div>'+
+  const kidsIn=Object.entries(S.members).filter(([id,m])=>id.startsWith('m_cr_')||/^criança$/i.test((m.obs||'').trim()));
+  const kidBox=kidsIn.length?'<div class="al"><span class="alb"><b>'+kidsIn.length+' criança(s) cadastrada(s) em Membros</b><span>'+esc(kidsIn.map(([,m])=>m.name.split(' ')[0]).join(', '))+'</span></span><button class="btn sm pri" id="kid-move">Mover para Crianças</button></div>':'';
+  const head0=()=>kidBox+'<div class="actions"><button class="btn pri" id="mem-add">+ Membro</button></div>'+
    '<div class="kpis">'+[[all.length,'membros',(all.length-nb.length)+' batizados · '+nb.length+' não batizados'],[late.length,'sem contato há 60+ dias','Toque em Cuidado pastoral'],[bd.length,'aniversariantes em '+MO[+mon-1],''],[afs.length,'afastados','']].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
    wkBox+'<input class="i" id="mq" placeholder="Buscar membro" value="'+esc(ui.mq||'')+'">'+
    '<div class="chips hs" style="margin:10px 0 14px">'+[['care','Cuidado pastoral'],['pray','Oração'],['sig','Cadastros'+(Object.keys(S.signup||{}).length?' ('+Object.keys(S.signup).length+')':'')],['bday','Aniversariantes ('+bd.length+')'],['all','Todos ('+all.length+')'],['nb','Não batizados ('+nb.length+')'],['away','Afastados ('+afs.length+')']].map(([k,l])=>'<button class="chip" data-mf="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join('')+'</div>';
@@ -1295,6 +1297,13 @@ $('main').addEventListener('click',ev=>{
   if(t.dataset.mok)return careSheet(t.dataset.mok);
   if(t.dataset.mf){ui.mf=t.dataset.mf;return render()}
   if(t.id==='mem-add')return editMem(null);
+  if(t.id==='kid-move'){
+    // passa para a área Crianças com os dados que já foram preenchidos na ficha e tira de Membros
+    let n=0;for(const[id,m]of Object.entries(S.members)){if(!(id.startsWith('m_cr_')||/^criança$/i.test((m.obs||'').trim())))continue;
+      const birth=m.byear&&/^\d\d-\d\d$/.test(m.bday||'')?m.byear+'-'+m.bday:'';
+      const obs=[(m.obs||'').trim().replace(/^criança$/i,''),m.prayer&&('Pedido de oração: '+m.prayer)].filter(Boolean).join('\n');
+      write('kids',id.replace(/^m_/,'k_'),{name:m.name,birth,church:m.church||'GP',guardians:'',phone:m.phone||'',allergy:'',pickup:'',obs,consent:false});write('members',id,null);n++}
+    render();return toast(n+' criança(s) movida(s) para a área Crianças.');}
 });
 $('main').addEventListener('input',ev=>{if(ui.tab!=='igreja'||ev.target.id!=='mq')return;ui.mq=ev.target.value;const pos=ev.target.selectionStart;render(true);const n=$('mq');if(n){n.focus();n.setSelectionRange(pos,pos)}});
 // ---------- lista de oração semanal (coleção pray, doc list; só admin) ----------
@@ -1589,7 +1598,8 @@ function importSheet(){
   $('bkgo').onclick=async()=>{let d;try{d=JSON.parse($('bkt').value)}catch(e){return toast('Backup inválido.')}
     $('bkgo').disabled=true;$('bkgo').textContent='Importando…';
     try{let b=db.batch(),n=0,tot=0;const cnt={};const NM={people:'pessoas',events:'eventos',teams:'equipes',songs:'músicas',contacts:'telefones',members:'membros',pray:'lista de oração',visitors:'visitantes',kids:'crianças',docs:'estudos e docs',fin:'lançamentos',ext:'eventos externos'};for(const k of['people','events','teams','songs','contacts','members','pray','visitors','kids','docs','fin','ext'])for(const[id,o]of Object.entries(d[k]||{})){if(!o||id.includes('/'))continue;if(d._merge)b.set(db.doc(k+'/'+id),o,{merge:true});else b.set(db.doc(k+'/'+id),o);n++;tot++;cnt[k]=(cnt[k]||0)+1;if(n>=400){await b.commit();b=db.batch();n=0}}
-      if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast('Importado: '+(Object.entries(cnt).map(([k,v])=>k==='pray'?NM[k]:v+' '+(NM[k]||k)).join(', ')||'nada')+'.');render()}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
+      for(const[k,ids]of Object.entries(d._delete||{}))if(['members','kids','visitors','docs','signup'].includes(k)&&Array.isArray(ids))for(const id of ids){if(typeof id!=='string'||id.includes('/'))continue;b.delete(db.doc(k+'/'+id));n++;cnt['del_'+k]=(cnt['del_'+k]||0)+1;if(n>=400){await b.commit();b=db.batch();n=0}}
+      if(d.cfg){b.set(db.doc('config/main'),d.cfg);n++}if(n)await b.commit();closeSheet();toast('Importado: '+(Object.entries(cnt).map(([k,v])=>k==='pray'?NM[k]:k.startsWith('del_')?v+' '+(NM[k.slice(4)]||k)+' removidos':v+' '+(NM[k]||k)).join(', ')||'nada')+'.');render()}catch(e){toast('Não consegui importar: '+(e?.code||'erro'));$('bkgo').disabled=false;$('bkgo').textContent='Importar'}};
 }
 const vm=location.hash.match(/^#v=([A-Za-z0-9_-]{20,})(?:&m=(\d{4}-\d\d))?$/)||[],vt=vm[1];
 if(vt)bootVol(vt,vm[2]);else if(location.hash==='#agenda')bootAgenda();else if(/^#cadastro(=(DR|GP))?$/.test(location.hash))bootSignup();else{render();bootAdmin()}
