@@ -953,7 +953,7 @@ $('main').addEventListener('input',ev=>{const id=ev.target.id;if(ui.tab!=='igrej
 // ---------- financeiro ----------
 S.fin={};S.acl={};
 let lim=null; // null = admin; objeto de acessos = responsável
-const FT={dizimo:'Dízimo',oferta:'Oferta',entrada:'Outras entradas',conta:'Saída'};
+const FT={dizimo:'Dízimo',oferta:'Oferta',entrada:'Outras entradas',conta:'Saída',saldo:'Saldo inicial'};
 const FPAY=['Pix','Dinheiro','Cartão','Transferência','Boleto'];
 const FCAT=['Contas fixas','Reformas','Manutenções','Diaconia','Combustível','Ajuda de custo','Auxílio pastoral','Outros'];
 const brl=c=>(c<0?'-':'')+'R$ '+(Math.abs(c)/100).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
@@ -962,8 +962,22 @@ const finChurches=()=>modCh('fin');
 function subFin(){subColl('fin');if(!lim&&db&&!subOn.acl){subOn.acl=1;db.collection('acl').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=d.data();S.acl=o;if(ui.tab==='ajustes')render()},()=>{})}}
 const finAll=()=>Object.entries(S.fin).map(([id,f])=>({id,...f})).filter(f=>finChurches().includes(f.church)&&(ui.church==='ALL'||f.church===ui.church));
 const isOut=f=>f.type==='conta';
+const isIn=f=>['dizimo','oferta','entrada'].includes(f.type);
+const finNet=f=>isIn(f)?(+f.amount||0):(isOut(f)&&f.paid?-(+f.amount||0):0);
+// saldo: parte do último "saldo inicial" informado até o fim do mês e soma o que entrou e saiu depois dele
+function finBal(chs,ym){
+  const st=ym+'-01',en=ym+'-31';let r=null;
+  for(const ch of chs){
+    const all=Object.values(S.fin).filter(f=>f.church===ch);
+    const an=all.filter(f=>f.type==='saldo'&&f.date&&f.date<=en).sort((a,b)=>b.date.localeCompare(a.date))[0];if(!an)continue;
+    let end=+an.amount||0,mon=0;
+    for(const f of all){if(f.type==='saldo')continue;const d=finDate(f)||'';if(d<an.date||d>en)continue;const v=finNet(f);end+=v;if(d>=st)mon+=v}
+    r=r||{start:0,end:0,n:0};r.start+=end-mon;r.end+=end;r.n++;
+  }
+  return r;
+}
 const finDate=f=>f.type==='conta'?(f.paid?(f.paidAt||f.due):f.due):f.date;
-const finTitle=f=>f.type==='conta'?(f.desc||f.cat||'Saída'):f.type==='entrada'?(f.desc||'Outra entrada'):(f.name||(f.type==='oferta'?'Oferta':'Dízimo'));
+const finTitle=f=>f.type==='saldo'?'Saldo inicial':f.type==='conta'?(f.desc||f.cat||'Saída'):f.type==='entrada'?(f.desc||'Outra entrada'):(f.name||(f.type==='oferta'?'Oferta':'Dízimo'));
 const OLDCAT={'Aluguel':'Contas fixas','Água':'Contas fixas','Luz':'Contas fixas','Internet e telefone':'Contas fixas','Impostos e taxas':'Contas fixas','Manutenção':'Manutenções','Limpeza':'Manutenções','Ajuda social':'Diaconia'};
 const outCat=f=>FCAT.includes(f.cat)?f.cat:(OLDCAT[f.cat]||'Outros');
 const ATT_MAX=1000000;
@@ -973,19 +987,20 @@ function vFin(){
   const ym=ui.ym,all=finAll(),t0=fd(today);
   const mon=all.filter(f=>(finDate(f)||'').startsWith(ym));
   const sum=a=>a.reduce((s,f)=>s+(+f.amount||0),0);
-  const ins=mon.filter(f=>!isOut(f)),paid=mon.filter(f=>isOut(f)&&f.paid);
+  const ins=mon.filter(isIn),paid=mon.filter(f=>isOut(f)&&f.paid);
   const ent=sum(ins),sai=sum(paid);
   const pend=all.filter(f=>isOut(f)&&!f.paid).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
   const late=pend.filter(f=>f.due&&f.due<t0),soon=pend.filter(f=>f.due>=t0&&f.due<=fd(new Date(today.getFullYear(),today.getMonth(),today.getDate()+15)));
   const flt=ui.ff||'';
-  const list=mon.filter(f=>!flt||(flt==='in'?!isOut(f):flt==='out'?isOut(f):f.type===flt)).sort((a,b)=>(finDate(b)||'').localeCompare(finDate(a)||''));
+  const list=mon.filter(f=>!flt||(flt==='in'?isIn(f):flt==='out'?isOut(f):f.type===flt)).sort((a,b)=>(finDate(b)||'').localeCompare(finDate(a)||''));
   const row=f=>'<button class="prow" data-fin="'+f.id+'"><span class="pn">'+esc(finTitle(f))+((f.att||[]).length?' 📎':'')+'<small>'+esc([brDate(finDate(f)),isOut(f)?(f.cat||'Saída'):FT[f.type],!isOut(f)&&f.pay,ui.church==='ALL'&&f.church,isOut(f)&&(f.paid?'paga':'vence '+brDate(f.due))].filter(Boolean).join(' · '))+'</small></span><b class="amt'+(isOut(f)?' out':'')+'">'+(isOut(f)?'- ':'')+brl(+f.amount||0)+'</b></button>';
+  const bal=finBal(ui.church==='ALL'?finChurches():[ui.church],ym);
   const byT=t=>sum(ins.filter(f=>f.type===t));
   const cats={};for(const f of paid){const c=outCat(f);cats[c]=(cats[c]||0)+(+f.amount||0)}
   const yr=ym.slice(0,4),giv={};for(const f of all)if(f.type==='dizimo'&&(f.date||'').startsWith(yr)&&f.name){const k=f.name.trim();giv[k]=(giv[k]||0)+(+f.amount||0)}
   return ''+
-   '<div class="actions"><button class="btn pri" id="fin-in">+ Entrada</button><button class="btn pri" id="fin-out">+ Saída</button><button class="btn" id="fin-rep">Copiar relatório</button></div>'+
-   '<div class="kpis">'+[[brl(ent),'entradas no mês','Dízimos '+brl(byT('dizimo'))+' · Ofertas '+brl(byT('oferta'))+' · Outras '+brl(byT('entrada'))],[brl(sai),'saídas no mês',paid.length+' pagamento(s)'],[brl(ent-sai),'saldo do mês',''],[brl(sum(pend)),'a pagar (em aberto)',pend.length+' conta(s)'+(late.length?' · '+late.length+' atrasada(s)':'')]].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
+   '<div class="actions"><button class="btn pri" id="fin-in">+ Entrada</button><button class="btn pri" id="fin-out">+ Saída</button><button class="btn" id="fin-sal">Saldo inicial</button><button class="btn" id="fin-rep">Copiar relatório</button></div>'+
+   '<div class="kpis">'+[[brl(ent),'entradas no mês','Dízimos '+brl(byT('dizimo'))+' · Ofertas '+brl(byT('oferta'))+' · Outras '+brl(byT('entrada'))],[brl(sai),'saídas no mês',paid.length+' pagamento(s)'],...(bal?[[brl(bal.start),'saldo anterior','transportado do mês passado'],[brl(ent-sai),'resultado do mês',''],[brl(bal.end),'saldo a transportar','para o próximo mês']]:[[brl(ent-sai),'saldo do mês','Toque em “Saldo inicial” para ver o saldo a transportar']]),[brl(sum(pend)),'a pagar (em aberto)',pend.length+' conta(s)'+(late.length?' · '+late.length+' atrasada(s)':'')]].map(([v,l,s])=>'<div class="kpi"><b>'+v+'</b><span>'+l+'</span>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>').join('')+'</div>'+
    (Object.keys(cats).length?'<details class="ri" style="margin-bottom:12px"><summary>Saídas por categoria</summary>'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([n,v])=>'<div class="tm"><span style="text-transform:none;font-size:14px;color:var(--ink);font-weight:600">'+esc(n)+'</span><b>'+brl(v)+'</b></div>').join('')+'</details>':'')+
    (late.length||soon.length?'<h3 class="sec">Contas para pagar</h3>'+late.map(f=>'<div class="al r"><button class="alb" data-fin="'+f.id+'"><b>Atrasada: '+esc(finTitle(f))+' · '+brl(+f.amount||0)+'</b><span>Venceu em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join('')+soon.map(f=>'<div class="al"><button class="alb" data-fin="'+f.id+'"><b>'+esc(finTitle(f))+' · '+brl(+f.amount||0)+'</b><span>Vence em '+brDate(f.due)+' · '+f.church+'</span></button><button class="btn sm" data-finpay="'+f.id+'">Marcar paga</button></div>').join(''):'')+
    '<h3 class="sec">Lançamentos de '+MO[+ym.slice(5)-1]+'</h3><div class="chips hs" style="margin-bottom:12px">'+[['','Todos'],['in','Entradas'],['out','Saídas'],['dizimo','Dízimos'],['oferta','Ofertas']].map(([k,l])=>'<button class="chip" data-ff="'+k+'" aria-pressed="'+(flt===k)+'">'+l+'</button>').join('')+'</div>'+
@@ -1001,7 +1016,8 @@ function finReport(){
     const d=sum(m.filter(f=>f.type==='dizimo')),o=sum(m.filter(f=>f.type==='oferta')),x=sum(m.filter(f=>f.type==='entrada')),p=m.filter(f=>isOut(f)&&f.paid);
     const cats={};for(const f of p){const c=outCat(f);cats[c]=(cats[c]||0)+(+f.amount||0)}
     const ab=all.filter(f=>f.church===ch&&isOut(f)&&!f.paid);
-    t+='\n'+CH[ch]+'\nENTRADAS\n  • Dízimos: '+brl(d)+'\n  • Ofertas: '+brl(o)+'\n  • Outras: '+brl(x)+'\nTotal de entradas: '+brl(d+o+x)+'\nSAÍDAS'+(Object.keys(cats).length?'\n'+FCAT.filter(c=>cats[c]).map(c=>'  • '+c+': '+brl(cats[c])).join('\n'):'')+'\nTotal de saídas: '+brl(sum(p))+'\nSaldo do mês: '+brl(d+o+x-sum(p))+'\nContas em aberto: '+brl(sum(ab))+' ('+ab.length+')\n';
+    const bl=finBal([ch],ym);
+    t+='\n'+CH[ch]+(bl?'\nSaldo anterior: '+brl(bl.start):'')+'\nENTRADAS\n  • Dízimos: '+brl(d)+'\n  • Ofertas: '+brl(o)+'\n  • Outras: '+brl(x)+'\nTotal de entradas: '+brl(d+o+x)+'\nSAÍDAS'+(Object.keys(cats).length?'\n'+FCAT.filter(c=>cats[c]).map(c=>'  • '+c+': '+brl(cats[c])).join('\n'):'')+'\nTotal de saídas: '+brl(sum(p))+'\n'+(bl?'Resultado do mês':'Saldo do mês')+': '+brl(d+o+x-sum(p))+(bl?'\nSaldo a transportar: '+brl(bl.end):'')+'\nContas em aberto: '+brl(sum(ab))+' ('+ab.length+')\n';
   }
   return t;
 }
@@ -1112,11 +1128,11 @@ function editAcl(em){
 function bindFin(){
   $('main').addEventListener('click',ev=>{
     const t=ev.target.closest('button');if(!t)return;
-    if(t.dataset.fin)return editFin(t.dataset.fin);
+    if(t.dataset.fin)return S.fin[t.dataset.fin]?.type==='saldo'?editSaldo(t.dataset.fin):editFin(t.dataset.fin);
     if('ff' in t.dataset){ui.ff=t.dataset.ff;return render()}
     if(t.dataset.finpay){const f=Object.assign({},S.fin[t.dataset.finpay]);f.paid=true;f.paidAt=fd(today);write('fin',t.dataset.finpay,f);toast('Conta marcada como paga.');return render()}
     if(t.dataset.acldel){if(t.dataset.c!=='1'){t.dataset.c='1';t.textContent='Confirmar';return}write('acl',t.dataset.acldel,null);delete S.acl[t.dataset.acldel];toast('Acesso removido.');return render()}
-    const map={'fin-in':()=>editFin(null,'dizimo'),'fin-out':()=>editFin(null,'conta'),
+    const map={'fin-in':()=>editFin(null,'dizimo'),'fin-out':()=>editFin(null,'conta'),'fin-sal':()=>editSaldo(null),
       'fin-rep':()=>{const t=finReport();navigator.clipboard.writeText(t).then(()=>toast('Relatório copiado.'),()=>{shell('Relatório','Selecione e copie','<textarea class="i" style="min-height:50vh">'+esc(t)+'</textarea>');openSheet=null})},
       'acl-new':()=>editAcl(null)};
     if(t.dataset.acled)return editAcl(t.dataset.acled);
@@ -1140,6 +1156,27 @@ function startLim(fs,acl){
   if(!chs.includes(ui.church))ui.church=chs.length>1?'ALL':chs[0];
   for(const c of['DR','GP'])$('c-'+c).hidden=!chs.includes(c);$('c-ALL').hidden=chs.length<2;
   ui.tab='igreja';render();
+}
+
+function editSaldo(id){
+  const f=id?JSON.parse(JSON.stringify(S.fin[id])):{type:'saldo',church:ui.church==='ALL'?finChurches()[0]:ui.church,date:ui.ym+'-01',amount:0,obs:''};
+  if(!finChurches().includes(f.church))f.church=finChurches()[0];
+  const prev=Object.entries(S.fin).filter(([,x])=>x.type==='saldo'&&finChurches().includes(x.church)).sort((a,b)=>b[1].date.localeCompare(a[1].date));
+  let confirmDel=false;
+  const draw=()=>{
+    shell(id?'Saldo inicial · '+brl(+f.amount||0):'Saldo inicial','Financeiro',
+     '<p class="note">Informe quanto havia em caixa (conta e dinheiro) no começo do dia escolhido. A partir dele o app calcula o saldo anterior e o saldo a transportar de cada mês. Se precisar acertar depois, lance um novo saldo numa data mais recente: vale sempre o mais recente.</p>'+
+     '<label class="f" for="s-c">Igreja</label><select class="i" id="s-c">'+finChurches().map(k=>'<option value="'+k+'"'+(f.church===k?' selected':'')+'>'+CH[k]+'</option>').join('')+'</select>'+
+     fld('s-dt','Data do saldo',f.date,' type="date"')+
+     fld('s-v','Valor em caixa (R$)',f.amount?(f.amount<0?'-':'')+(Math.abs(f.amount)/100).toFixed(2).replace('.',','):'',' inputmode="decimal" placeholder="0,00"')+
+     '<label class="f" for="s-o">Observação</label><input class="i" id="s-o" value="'+esc(f.obs||'')+'" placeholder="Ex.: saldo transportado de 2026">'+
+     (!id&&prev.length?'<p class="note">Saldos já informados: '+prev.slice(0,4).map(([,x])=>esc(x.church)+' '+brDate(x.date)+' '+brl(+x.amount||0)).join(' · ')+'</p>':'')+
+     '<div class="foot">'+(id?'<button class="btn dan" id="s-del">'+(confirmDel?'Toque de novo para apagar':'Apagar')+'</button>':'')+'<button class="btn pri" id="s-ok">Salvar</button></div>');
+    const grab=()=>{f.church=val('s-c');f.date=val('s-dt');f.amount=parseBRL(val('s-v'));f.obs=val('s-o')};
+    $('s-ok').onclick=()=>{grab();if(!f.date)return toast('Escolha a data.');if(!val('s-v'))return toast('Digite o valor (pode ser 0).');write('fin',id||uid('f'),f);closeSheet();render();toast('Saldo inicial salvo.')};
+    if($('s-del'))$('s-del').onclick=()=>{if(!confirmDel){grab();confirmDel=true;draw();return}write('fin',id,null);closeSheet();render();toast('Saldo apagado.')};
+  };
+  draw();
 }
 
 // ---------- agenda pública + eventos externos ----------
