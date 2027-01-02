@@ -221,6 +221,9 @@ button.dopen{background:none;border:0;text-align:left;font:inherit;padding:0;cur
 .uc.off{background:var(--red);color:#fff;text-decoration:line-through}.uc.off.ev::after{background:#fff}
 body.lime nav.tabs [data-t=ajustes],body.lime-noig nav.tabs [data-t=igreja]{display:none}
 body.lime label[for=pph],body.lime #pph,body.lime #pph+.note{display:none}
+.savest{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;background:#1c2240;color:#fff;font:600 13px Montserrat,sans-serif;padding:7px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.2);max-width:88vw;text-align:center}
+.savest.ok{background:#1f8a4c}.savest.warn{background:#b3261e;border-radius:14px}
+.savest[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -245,12 +248,13 @@ body.lime label[for=pph],body.lime #pph,body.lime #pph+.note{display:none}
 </nav>
 <div id="sheet"></div>
 <div id="toast"></div>
+<div id="savest" class="savest" hidden role="status" aria-live="polite"></div>
 <div id="stage"></div>
 <script src="lib/html2canvas.min.js"></script>
 <script src="lib/firebase-app-compat.js"></script>
 <script src="lib/firebase-auth-compat.js"></script>
 <script src="lib/firebase-firestore-compat.js"></script>
-<script src="config.js?v=1798918134"></script>
-<script src="app.js?v=1798918134"></script>
+<script src="config.js?v=1798922117"></script>
+<script src="app.js?v=1798922117"></script>
 </body>
 </html>

@@ -60,12 +60,18 @@ const cfg=()=>Object.assign({},DEF_CFG,S.cfg||{});
 
 // ---------- persistência ----------
 const queues={};
-function write(kind,id,obj){
+let pendW=0,pendT=null;
+function pendShow(){const el=$('savest');if(!el)return;clearTimeout(pendT);
+  if(pendW>0){el.hidden=false;el.className='savest';el.textContent='Salvando…';pendT=setTimeout(()=>{if(pendW>0){el.className='savest warn';el.textContent='Sem conexão: as alterações estão guardadas no aparelho e serão enviadas quando a internet voltar. Não apague o app.'}},8000)}
+  else{el.className='savest ok';el.textContent='✓ Salvo';pendT=setTimeout(()=>{el.hidden=true},1500)}}
+function write(kind,id,obj,patch){
   if(obj)S[kind][id]=obj;else delete S[kind][id];
   if(mode==='local'){try{localStorage.setItem('esc-data',JSON.stringify({people:S.people,events:S.events,teams:S.teams,songs:S.songs,contacts:S.contacts,cfg:S.cfg}))}catch(e){}return}
   if(!db)return;
   const path=kind+'/'+id;
-  queues[path]=(queues[path]||Promise.resolve()).then(()=>obj?db.doc(path).set(obj):db.doc(path).delete()).catch(e=>{
+  pendW++;pendShow();
+  // patch: grava só os campos alterados, para não desfazer o que outra pessoa mudou no mesmo evento
+  queues[path]=(queues[path]||Promise.resolve()).then(()=>obj?(patch?db.doc(path).update(patch).catch(e=>e?.code==='not-found'?db.doc(path).set(obj):Promise.reject(e)):db.doc(path).set(obj)):db.doc(path).delete()).then(()=>{pendW--;pendShow()},e=>{pendW--;pendShow();throw e}).catch(e=>{
     if(e?.code==='permission-denied'){readOnly=true;toast('Você só tem permissão de leitura nesta escala.')}
     else if(e?.code==='resource-exhausted')toast('O banco de dados está cheio. Apague eventos antigos.');
     else toast('Não consegui salvar agora. Tente de novo.');});
@@ -230,7 +236,7 @@ function pickRole(evId,k){
      '<div class="plist">'+cands.map(x=>'<button class="pi'+(x.score>=100&&!sel.includes(x.p.id)?' off':'')+'" data-pk="'+x.p.id+'" aria-pressed="'+sel.includes(x.p.id)+'"><span class="ck">'+(sel.includes(x.p.id)?'✓':'')+'</span><span class="pn">'+esc(x.p.name)+'<small>'+(x.has?x.n+'× nesta função no mês':'não faz '+esc(R[k]?.l||k))+(x.inCh?'':' · outra igreja')+'</small>'+(x.fl.length?'<span class="fls">'+x.fl.map(f=>'<span class="fl '+f[0]+'">'+esc(f[1])+'</span>').join('')+'</span>':'')+'</span></button>').join('')+'</div>'+
      '<div class="foot">'+(same.length&&sel.length?'<button class="btn" id="pk-all">Repetir em todos os '+(e.type==='culto'?'cultos':'eventos “'+esc(TYPES[e.type].l)+'”')+' do mês</button>':'')+'<button class="btn" id="pk-clear">Limpar</button><button class="btn pri" id="pk-ok">Pronto</button></div>');
     const qi=$('pkq');qi.oninput=()=>{q=qi.value;draw();const n=$('pkq');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
-    const set=list=>{const ne=JSON.parse(JSON.stringify(e));ne.a=ne.a||{};ne.a[k]=list;saveE(evId,ne);render();draw()};
+    const set=list=>{const ne=JSON.parse(JSON.stringify(e));ne.a=ne.a||{};ne.a[k]=list;write('events',evId,ne,{['a.'+k]:list});render();draw()};
     $('sheet').querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{const id=b.dataset.pk;if(sel.includes(id))set(sel.filter(x=>x!==id));else if(max===1){set([id]);closeSheet()}else if(sel.length<max)set([...sel,id]);else toast('Máximo de '+max+' pessoas nesta função.')});
     $('sheet').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>set(sel.filter(x=>x!==b.dataset.rm)));
     $('pk-clear').onclick=()=>set([]);
@@ -644,6 +650,8 @@ function fbInit(){
   if(!firebase.apps.length)firebase.initializeApp(ESC_CFG.firebase);
   const fs=firebase.firestore();
   if(ESC_CFG.emulator){fs.useEmulator('127.0.0.1',8080);firebase.auth().useEmulator('http://127.0.0.1:9099',{disableWarnings:true})}
+  // área de gestão: guarda no aparelho as alterações ainda não enviadas, para não se perderem se o app for fechado
+  if(!/^#(v=|agenda|cadastro)/.test(location.hash)&&!fbInit.p){fbInit.p=1;try{fs.enablePersistence({synchronizeTabs:true}).catch(e=>console.warn('persist',e.code))}catch(e){}}
   return fs;
 }
 
