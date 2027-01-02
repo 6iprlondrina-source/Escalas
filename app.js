@@ -401,7 +401,8 @@ async function makeImage(ch,part,split){
   const remH=rem.length?'<div style="padding-top:12px"><div style="background:#232842;border:1px solid #343b5e;border-radius:22px;padding:26px 30px"><div style="font:800 17px Montserrat;letter-spacing:5px;color:#8f9dff;margin-bottom:12px">LEMBRETES</div>'+rem.map((r,i)=>'<div style="font:500 22px/1.6 Montserrat;color:#e4e7f7">'+(i+1)+'. '+esc(r)+'</div>').join('')+'</div></div>':'';
   const head=(i,n)=>'<div style="display:flex;align-items:center;gap:30px"><img src="'+logo+'" style="width:104px;height:113px"><div style="flex:1"><div style="font:800 21px Montserrat;letter-spacing:7px;color:#8f9dff">VI IPR LONDRINA</div><div style="font:700 68px/1.1 \'Playfair Display\',serif">Escala de '+MO[+m-1]+'</div><div style="font:600 23px Montserrat;letter-spacing:1.5px;color:#dfe3ff">'+esc(sub)+'</div></div><div style="align-self:flex-start;display:flex;flex-direction:column;align-items:flex-end;gap:12px"><div style="background:#fff;color:#151a2e;font:800 19px Montserrat;letter-spacing:3px;padding:12px 26px;border-radius:99px;text-transform:uppercase">'+CH[ch]+'</div>'+(n>1?'<div style="font:800 17px Montserrat;letter-spacing:3px;color:#8f9dff;text-transform:uppercase">Parte '+(i+1)+' de '+n+'</div>':'')+'</div></div>';
   const foot='<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:30px"><img src="'+logo+'" style="width:26px;height:28px"><span style="font:700 16px Montserrat;letter-spacing:5px;color:#9aa3c7">VI IGREJA PRESBITERIANA RENOVADA DE LONDRINA</span></div>';
-  const page=(i,n,inner)=>'<div class="xpage" style="width:1080px;padding:56px 48px 40px;background:linear-gradient(160deg,#161c34,#10142a 60%,#1b1840);color:#fff;font-family:Montserrat">'+head(i,n)+inner+foot+'</div>';
+  // A4 em pé (210×297): altura = largura × 1,4142. Se o conteúdo passar da folha, a página fica mais larga até caber.
+  const page=(i,n,inner,w)=>'<div class="xpage" style="width:'+(w||1080)+'px;'+(w?'min-height:'+Math.round(w*Math.SQRT2)+'px;display:flex;flex-direction:column;box-sizing:border-box;':'')+'padding:56px 48px 40px;background:linear-gradient(160deg,#161c34,#10142a 60%,#1b1840);color:#fff;font-family:Montserrat">'+head(i,n)+'<div style="flex:1">'+inner+'</div>'+foot+'</div>';
   const pv=$('xprev');if(pv)pv.innerHTML='<p class="note">Gerando…</p>';
   try{
     await document.fonts.ready;
@@ -415,15 +416,16 @@ async function makeImage(ch,part,split){
       // no máximo 2 imagens, com alturas parecidas; título de seção nunca fica sozinho no fim
       const rh=remH?hs[hs.length-1]:0,tot=hs.slice(0,blocks.length).reduce((a,b)=>a+b,0)+rh;
       let best=0,bv=1e9;
-      if(tot>1500)for(let k=1;k<blocks.length;k++){if(blocks[k-1].k==='t')continue;const a=hs.slice(0,k).reduce((x,y)=>x+y,0),v=Math.max(a,tot-a);if(v<bv){bv=v;best=k}}
+      if(tot>Math.round(1080*Math.SQRT2)-base)for(let k=1;k<blocks.length;k++){if(blocks[k-1].k==='t')continue;const a=hs.slice(0,k).reduce((x,y)=>x+y,0),v=Math.max(a,tot-a);if(v<bv){bv=v;best=k}}
       let cont='<div style="height:28px"></div>';if(best){let t=-1;for(let k=best-1;k>=0;k--)if(blocks[k].k==='t'){t=k;break}if(t>=0&&secs.find(x=>x[0])&&blocks[t].h.includes('<span'))cont=blocks[t].h.replace(/(letter-spacing:5px;color:#fff;white-space:nowrap">)([^<]*)/,'$1$2 (continuação)')}
       pages=best?[blocks.slice(0,best).map(b=>b.h),[cont,...blocks.slice(best).map(b=>b.h),remH]]:[[...blocks.map(b=>b.h),remH]];
       pages=pages.map(p=>p.join(''));
     }
     const urls=[];
     for(let i=0;i<pages.length;i++){
-      $('stage').innerHTML=page(i,pages.length,pages[i]);
-      const cv=await html2canvas($('stage').firstChild,{scale:2,backgroundColor:'#10142a',useCORS:true,logging:false});
+      let w=1080;
+      for(let k=0;k<4;k++){$('stage').innerHTML=page(i,pages.length,pages[i],w);const h=$('stage').firstChild.offsetHeight;if(h<=Math.round(w*Math.SQRT2)+1)break;w=Math.ceil(h/Math.SQRT2)+8}
+      const cv=await html2canvas($('stage').firstChild,{scale:2480/w,width:w,height:Math.round(w*Math.SQRT2),backgroundColor:'#10142a',useCORS:true,logging:false});
       urls.push(cv.toDataURL('image/png'));
     }
     $('stage').innerHTML='';
